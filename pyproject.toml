@@ -1,11 +1,24 @@
+[project]
+name = "acclingo"
+version = "0.1.0"
+requires-python = ">=3.12"
+
 [dependency-groups]
 dev = [
+    "pytest>=8.0",
     "ruff>=0.15.0",
     "ty>=0.0.1",
 ]
 
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["acclingo"]
+
 [tool.ruff]
-target-version = "py39"
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ALL"]
 
 [tool.ty.environment]
-python-version = "3.9"
+python-version = "3.12"

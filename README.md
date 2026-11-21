@@ -18,6 +18,25 @@ You should have received a copy of the 3-clause BSD license along with this prog
 
 `acclingo` only requires `SMAC3` to be installed, sources and documentation can be found here: https://github.com/automl/SMAC3. 
 
+# Development
+
+With [uv](https://docs.astral.sh/uv/) installed, create the development environment:
+
+```sh
+make install
+```
+
+Run the test suite and all repository checks from the root:
+
+```sh
+make test
+make check
+```
+
+The test suite uses pytest. `make check` runs Ruff formatting and lint checks plus ty type checking.
+
+The checks currently report existing lint and type errors. Type checking uses the selected Python environment to resolve project dependencies.
+
 # Usage
 
 No further installation is necessary and the main script can be executed via following commandline:
