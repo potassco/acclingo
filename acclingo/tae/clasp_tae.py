@@ -1,10 +1,9 @@
+import gzip
 import logging
-import random
 import re
-import shlex
 from pathlib import Path
 from subprocess import PIPE, Popen
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any
 
 from smac import Scenario
@@ -97,30 +96,35 @@ class ClaspTAE(AbstractRunner):
     def run(self, config, instance=None, budget=None, seed=None, additional_info=None):
         cutoff = self._scenario.runtime_cutoff or 10
         seed = self._scenario.seed if seed is None else seed
-        cmd, solver_file, watcher_file, config_file = self.build_cmd(
-            config, instance, seed, cutoff
-        )
-        try:
-            process = Popen(
-                cmd, shell=True, stdout=PIPE, stderr=PIPE, universal_newlines=True
-            )
-            process.communicate()
-            solver_output = Path(solver_file).read_text(encoding="utf-8")
-            runsolver_output = Path(watcher_file).read_text(encoding="utf-8")
-            return self.evaluate_result(
-                solver_output, runsolver_output, cutoff, instance
-            )
-        except OSError as error:
-            return (
-                StatusType.CRASHED,
-                cutoff * self.par_factor,
-                cutoff,
-                0.0,
-                {"failure_reason": "execution_error", "error": str(error)},
-            )
-        finally:
-            for path in (solver_file, watcher_file, config_file):
-                Path(path).unlink(missing_ok=True)
+        with TemporaryDirectory(prefix="acclingo-run-") as temp_dir:
+            try:
+                command, solver_file, watcher_file, config_file = self.build_cmd(
+                    config,
+                    instance,
+                    seed,
+                    cutoff,
+                    temp_dir=temp_dir,
+                )
+                process = Popen(
+                    command,
+                    stdout=PIPE,
+                    stderr=PIPE,
+                    universal_newlines=True,
+                )
+                process.communicate()
+                solver_output = Path(solver_file).read_text(encoding="utf-8")
+                runsolver_output = Path(watcher_file).read_text(encoding="utf-8")
+                return self.evaluate_result(
+                    solver_output, runsolver_output, cutoff, instance
+                )
+            except OSError as error:
+                return (
+                    StatusType.CRASHED,
+                    cutoff * self.par_factor,
+                    cutoff,
+                    0.0,
+                    {"failure_reason": "execution_error", "error": str(error)},
+                )
 
     def evaluate_result(
         self,
@@ -134,24 +138,41 @@ class ClaspTAE(AbstractRunner):
             solver_output, runsolver_output, cutoff, self.par_factor
         )
 
-    def build_cmd(self, config, instance, seed, cutoff):
-        if not instance.endswith(".gz"):
-            cmd = f"{self.ta_bin} {self.encoding} {instance} --seed {seed} "
-        else:
-            cmd = f"bash -c 'zcat {instance} | {self.ta_bin} {self.encoding} --seed {seed} "
+    def build_cmd(self, config, instance, seed, cutoff, temp_dir=None):
+        tmp_dir = str(temp_dir) if temp_dir is not None else "."
+
+        solver_instance = instance
+        if instance.endswith(".gz"):
+            compressed_instance = NamedTemporaryFile(
+                suffix=".lp",
+                prefix="instance-",
+                dir=tmp_dir,
+                delete=False,
+            )
+            compressed_instance.close()
+            solver_instance = compressed_instance.name
+            with gzip.open(instance, "rb") as source:
+                Path(solver_instance).write_bytes(source.read())
 
         params = []
         for name, value in config.items():
             if value is not None:
                 params.extend((name, value))
         thread_to_params, _, _ = self.parse_parameters(params)
+        thread_count = int(max(thread_to_params)) if thread_to_params else 0
 
-        thread_count = int(max(thread_to_params))
-        config_file = "config_file.tmp"
-        with Path(config_file).open("w", encoding="utf-8") as config_file_handle:
+        config_file_handle = NamedTemporaryFile(
+            mode="w",
+            suffix=".tmp",
+            prefix="config-",
+            dir=tmp_dir,
+            delete=False,
+            encoding="utf-8",
+        )
+        config_file = config_file_handle.name
+        with config_file_handle:
             for thread, thread_params in thread_to_params.items():
                 if thread == 0:
-                    cmd += " " + " ".join(thread_params)
                     continue
 
                 thread_config = "auto"
@@ -165,40 +186,47 @@ class ClaspTAE(AbstractRunner):
                     f"{thread}({thread_config}): {' '.join(solver_params)}\n"
                 )
 
-        cmd += " --mode={}".format(self.mode)
-        if self.extra_args:
-            cmd += " " + shlex.join(self.extra_args)
-        cmd += " --configuration={}".format(config_file)
-        cmd += " --quiet=2 --stats"
-        cmd += " --parallel-mode={}".format(thread_count)
+        global_params = thread_to_params.get(0, [])
+        solver_args = [self.ta_bin]
+        if self.encoding:
+            solver_args.append(self.encoding)
+        solver_args.extend((solver_instance, "--seed", str(seed)))
+        solver_args.extend(global_params)
+        solver_args.append(f"--mode={self.mode}")
+        solver_args.extend(self.extra_args)
+        solver_args.extend(
+            (
+                f"--configuration={config_file}",
+                "--quiet=2",
+                "--stats",
+                f"--parallel-mode={thread_count}",
+            )
+        )
 
-        if instance.endswith(".gz"):
-            cmd += "'"
-
-        # runsolver
-        random_id = random.randint(0, 2**20)
-        tmp_dir = "."
         watcher_file = NamedTemporaryFile(
-            suffix=".log", prefix="watcher-%d-" % (random_id), dir=tmp_dir, delete=False
+            suffix=".log", prefix="watcher-", dir=tmp_dir, delete=False
         )
         watcher_file.close()
-        watcher_file = watcher_file.name
         solver_file = NamedTemporaryFile(
-            suffix=".log", prefix="solver-%d-" % (random_id), dir=tmp_dir, delete=False
+            suffix=".log", prefix="solver-", dir=tmp_dir, delete=False
         )
         solver_file.close()
-        solver_file = solver_file.name
 
-        cmd = "setsid %s -C %d -M %d -w %s -o %s %s" % (
+        command = [
+            "setsid",
             self.runsolver_bin,
-            cutoff,
-            self.memlimit,
-            watcher_file,
-            solver_file,
-            cmd,
-        )
+            "-C",
+            str(cutoff),
+            "-M",
+            str(self.memlimit),
+            "-w",
+            watcher_file.name,
+            "-o",
+            solver_file.name,
+            *solver_args,
+        ]
 
-        return cmd, solver_file, watcher_file, config_file
+        return command, solver_file.name, watcher_file.name, config_file
 
     def parse_parameters(self, params, prefix="--", separator="="):
         """parse parameters; syntax: -@[Thread]:{[component]:|S|F}*[param] [value]#
