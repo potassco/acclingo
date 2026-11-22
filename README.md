@@ -81,3 +81,19 @@ The --tae_args can also be used to change the mode of clingo. By default it is s
 ```
 --tae_args "{\"mode\": \"clingo\", \"encoding\": \"path/to/encoding.lp\"}"
 ```
+
+# Real-solver baseline
+
+The real-solver smoke tests verify clingo 5 and runsolver together on Linux. Provision
+clingo 5 and runsolver, then set:
+
+```bash
+export ACCLINGO_CLINGO_BIN=/absolute/path/to/clingo
+export ACCLINGO_RUNSOLVER_BIN=/absolute/path/to/runsolver
+uv run pytest -q acclingo/test_real_solver.py
+```
+
+`ACCLINGO_CLINGO_BIN` may be omitted when `clingo` is on `PATH`; the same applies to
+`runsolver` and `ACCLINGO_RUNSOLVER_BIN`. The smoke test uses a 5-second runsolver cutoff
+and a 10-second Python subprocess limit. Missing prerequisites produce a pytest skip
+naming the required variable or executable.
