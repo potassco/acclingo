@@ -1,4 +1,21 @@
-from acclingo import parse_options
+import pytest
+
+from acclingo import extract_configs, parse_options
+
+
+def test_defaults_are_appended_without_corrupting_accumulated_configs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(extract_configs, "get_file_paths", lambda *_args: [])
+
+    output = extract_configs.parse_options_from_folder(
+        "unused",
+        add_defaults=True,
+        hydra=False,
+    )
+
+    assert "tweety ; --eq=3" in output
+    assert "Heuristic-Domain ; --heuristic=Domain" in output
 
 
 def test_flag():
@@ -16,7 +33,10 @@ def test_skip():
 def test_argument():
     options = ["@0:backprop=yes", "@1:deletion=yes", "@1:aryrestarts=2"]
 
-    assert parse_options.parse_options(options).strip() == "--backprop=yes --deletion=yes --aryrestarts=2"
+    assert (
+        parse_options.parse_options(options).strip()
+        == "--backprop=yes --deletion=yes --aryrestarts=2"
+    )
 
 
 def test_multiple_arguments():
@@ -26,7 +46,11 @@ def test_multiple_arguments():
 
 
 def test_multiple_arguments_with_syntactic_sugar():
-    options = ["@0:1:backprop=yes", "@0:2:sugar:backprop=no", "@0:4:somemoresugar:backprop=heh"]
+    options = [
+        "@0:1:backprop=yes",
+        "@0:2:sugar:backprop=no",
+        "@0:4:somemoresugar:backprop=heh",
+    ]
 
     assert parse_options.parse_options(options).strip() == "--backprop=yes,no,heh"
 

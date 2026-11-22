@@ -1,11 +1,12 @@
 from math import log2
+from typing import Literal
 
 from smac.runhistory.enumerations import StatusType
 
 
 def calculate_quality_cost(
     *,
-    cost_function: str,
+    cost_function: Literal["diverse", "deep"],
     status: StatusType,
     runtime: float | None,
     quality: float | None,
@@ -13,6 +14,23 @@ def calculate_quality_cost(
     par_factor: float,
     best_known: float | None,
 ) -> float:
+    """Calculate a runtime or quality objective cost.
+
+    Args:
+        cost_function: Quality formula to apply.
+        status: SMAC status of the target run.
+        runtime: Observed wall-clock runtime, if available.
+        quality: Observed solver quality, if available.
+        cutoff: Runtime cutoff for the target run.
+        par_factor: Penalized-average-runtime multiplier.
+        best_known: Known best quality bound for the instance.
+
+    Returns:
+        The objective cost for SMAC.
+
+    Raises:
+        ValueError: If the cost function or successful-run inputs are invalid.
+    """
     if cost_function not in {"diverse", "deep"}:
         raise ValueError(f"Unsupported quality cost function: {cost_function!r}")
 
