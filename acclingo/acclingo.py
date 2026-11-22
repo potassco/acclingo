@@ -1,4 +1,7 @@
 import logging
+from collections.abc import Sequence
+
+from ConfigSpace import Configuration
 from smac import AlgorithmConfigurationFacade
 
 from acclingo.configspace import format_incumbent_command, load_parameter_space
@@ -18,8 +21,18 @@ def main() -> None:
     ACClingo().main()
 
 
-class ACClingo(object):
-    def main(self, argv=None):
+class ACClingo:
+    """Application entry point for configuring and optimizing a target runner."""
+
+    def main(self, argv: Sequence[str] | None = None) -> Configuration:
+        """Run ACClingo and return the incumbent configuration.
+
+        Args:
+            argv: Command-line arguments, or ``None`` to read ``sys.argv``.
+
+        Returns:
+            The selected incumbent configuration.
+        """
         reader = CMDReader()
         args_, instances = reader.read_cmd(argv)
 
