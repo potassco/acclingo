@@ -1,11 +1,10 @@
-import os
-import random
 import logging
+import random
 import re
 import shlex
-from subprocess import Popen, PIPE
-from tempfile import NamedTemporaryFile
 from pathlib import Path
+from subprocess import PIPE, Popen
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 from smac import Scenario
@@ -21,6 +20,8 @@ float_regex = r"[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
 
 
 class ClaspTAE(AbstractRunner):
+    """Run clingo configurations with resource monitoring."""
+
     def __init__(
         self,
         scenario: Scenario,
@@ -29,29 +30,18 @@ class ClaspTAE(AbstractRunner):
         memlimit: int = 2048,
         run_obj: str = "runtime",
         par_factor: float = 10,
-        misc: dict | None = None,
-    ):
-        """
-        executes a target algorithm run with a given configuration
-        on a given instance and some resource limitations
-        Uses the original SMAC/PILS format (SMAC < v2.10)
+        misc: dict[str, Any] | None = None,
+    ) -> None:
+        """Initialize a clingo target runner.
 
-        Attributes
-        ----------
-        ta_bin: str
-            clasp binary
-        runsolver_bin: str
-            runsolver binary
-        memlimit: int
-            memory limit in GB
-        stats: Stats
-            run statistics object from SMAC
-        runhistory: RunHistory
-            runhistory object from SMAC
-        run_obj: str
-            run objective (runtime or quality)
-        par_factor: int
-            penalized average runtime factor
+        Args:
+            scenario: SMAC scenario defining the optimization run.
+            ta_bin: Path or name of the clingo executable.
+            runsolver_bin: Path or name of the runsolver executable.
+            memlimit: Memory limit passed to runsolver, in MB.
+            run_obj: Target objective, usually ``runtime`` or ``quality``.
+            par_factor: Penalized cost multiplier for unsuccessful runs.
+            misc: Objective-specific runner options.
         """
         super().__init__(scenario)
 
@@ -97,7 +87,8 @@ class ClaspTAE(AbstractRunner):
     def count_available_workers(self):
         return 1
 
-    def handle_misc_args(self, misc):
+    def handle_misc_args(self, misc: dict[str, Any]) -> None:
+        """Validate objective-specific miscellaneous runner options."""
         if self.run_obj != "runtime":
             raise ValueError(
                 f"ClaspTAE does not support the {self.run_obj!r} objective"
@@ -131,7 +122,14 @@ class ClaspTAE(AbstractRunner):
             for path in (solver_file, watcher_file, config_file):
                 Path(path).unlink(missing_ok=True)
 
-    def evaluate_result(self, solver_output, runsolver_output, cutoff, instance=None):
+    def evaluate_result(
+        self,
+        solver_output: str,
+        runsolver_output: str,
+        cutoff: float,
+        instance: str | None = None,
+    ) -> tuple[StatusType, float, float, float, dict[str, object]]:
+        """Normalize solver and runsolver output into an SMAC result."""
         return evaluate_run_result(
             solver_output, runsolver_output, cutoff, self.par_factor
         )
@@ -499,7 +497,6 @@ class ClaspTAE(AbstractRunner):
             "Maximum VSize exceeded", data
         ):
             ta_status = StatusType.TIMEOUT
-            ta_misc = "memory limit was exceeded"
 
         cpu_pattern1 = re.compile(
             "^runsolver_cputime: (%s)" % (float_regex), re.MULTILINE

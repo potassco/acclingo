@@ -9,8 +9,8 @@ from smac.runhistory.enumerations import StatusType
 from smac.runner.abstract_runner import AbstractRunner
 
 from acclingo.tae.clasp_opt_tae import ClaspOptTAE
-from acclingo.tae.quality import calculate_quality_cost
 from acclingo.tae.plugins import load_target_runner
+from acclingo.tae.quality import calculate_quality_cost
 
 
 def test_diverse_cost_scales_runtime_by_quality_difference():

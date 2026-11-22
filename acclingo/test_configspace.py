@@ -1,20 +1,19 @@
 from pathlib import Path
+from typing import cast
 
+import pytest
 from ConfigSpace import (
     Categorical,
     Configuration,
     ConfigurationSpace,
     UniformIntegerHyperparameter,
 )
-import pytest
-from typing import cast
 
 from acclingo.configspace import (
     configuration_to_solver_options,
     format_incumbent_command,
     load_parameter_space,
 )
-
 
 PARAMETER_FILES = (
     "all_params.pcs",

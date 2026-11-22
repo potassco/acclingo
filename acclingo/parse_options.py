@@ -1,6 +1,9 @@
-from argparse import ArgumentParser
 import json
 import pickle
+from collections.abc import Sequence
+from pathlib import Path
+
+from ConfigSpace import Configuration
 
 INCUMBENT = "incumbent"
 
@@ -9,7 +12,8 @@ SKIP = "S"
 SPECIAL = -1
 
 
-def read_traj_aclib(file_path):
+def read_traj_aclib(file_path: str | Path) -> list[str]:
+    """Read the incumbent option list from an AClib trajectory JSON file."""
     with open(file_path, "r") as f:
         for line in f:
             pass
@@ -20,7 +24,8 @@ def read_traj_aclib(file_path):
     return options_list
 
 
-def read_hydra_pkl(file_path):
+def read_hydra_pkl(file_path: str | Path) -> list[list[str]]:
+    """Read and convert configurations stored in a Hydra portfolio pickle."""
     with open(file_path, "rb") as f:
         configs = pickle.load(f)
 
@@ -31,7 +36,8 @@ def read_hydra_pkl(file_path):
     return options_lists
 
 
-def list_from_configspace(config):
+def list_from_configspace(config: Configuration) -> list[str]:
+    """Convert a ConfigSpace configuration to parameter ``name=value`` strings."""
 
     config_list = []
     for c in config:
@@ -42,7 +48,12 @@ def list_from_configspace(config):
     return config_list
 
 
-def get_options_traj(file_path, thread_separator=" ", program=None):
+def get_options_traj(
+    file_path: str | Path,
+    thread_separator: str = " ",
+    program: str | None = None,
+) -> str:
+    """Convert a trajectory JSON incumbent into solver command options."""
 
     options_list = read_traj_aclib(file_path)
     options = parse_options(options_list, thread_separator=thread_separator)
@@ -55,7 +66,12 @@ def get_options_traj(file_path, thread_separator=" ", program=None):
     return options
 
 
-def get_options_hydra(file_path, thread_separator=" // ", program=None):
+def get_options_hydra(
+    file_path: str | Path,
+    thread_separator: str = " // ",
+    program: str | None = None,
+) -> str:
+    """Convert Hydra portfolio configurations into threaded solver options."""
 
     options_lists = read_hydra_pkl(file_path)
 
@@ -82,7 +98,19 @@ def get_options_hydra(file_path, thread_separator=" // ", program=None):
     return main_config.replace(" // ", thread_separator)
 
 
-def parse_options(options, thread_separator=" "):
+def parse_options(
+    options: Sequence[str],
+    thread_separator: str = " ",
+) -> str:
+    """Convert annotated parameter strings into clingo command-line options.
+
+    Args:
+        options: Strings with thread, annotation, name, and value components.
+        thread_separator: Text inserted between option groups for different threads.
+
+    Returns:
+        A shell-ready string of solver options.
+    """
     arguments = {}
 
     for opt in options:
@@ -145,7 +173,8 @@ def parse_options(options, thread_separator=" "):
     return arg_str.replace("  ", " ")  # dont have 2 spaces in a row for no reason
 
 
-def argstostring(name, args):
+def argstostring(name: str, args: dict[int, str]) -> str:
+    """Format one named solver argument and its positional values."""
 
     # deal with special solver argument
     if name == "solver":
@@ -166,6 +195,7 @@ def argstostring(name, args):
                     + "="
                     + ",".join([args[pos] for pos in sorted(args) if pos > 0])
                 )
+        return ""
 
     elif len(args) > 0:
         return (

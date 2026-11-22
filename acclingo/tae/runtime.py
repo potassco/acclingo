@@ -2,7 +2,6 @@ import re
 
 from smac.runhistory.enumerations import StatusType
 
-
 FLOAT_PATTERN = r"[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
 
 
@@ -17,6 +16,17 @@ def evaluate_run_result(
     cutoff: float,
     par_factor: float = 10,
 ) -> tuple[StatusType, float, float, float, dict[str, object]]:
+    """Normalize solver and runsolver output into one SMAC run result.
+
+    Args:
+        solver_output: Captured solver stdout.
+        runsolver_output: Captured runsolver log.
+        cutoff: Runtime cutoff in seconds.
+        par_factor: Penalized cost multiplier for unsuccessful runs.
+
+    Returns:
+        SMAC status, cost, wall time, CPU time, and additional result metadata.
+    """
     walltime = _read_number(
         rf"^runsolver_walltime:\s*({FLOAT_PATTERN})", runsolver_output
     )
