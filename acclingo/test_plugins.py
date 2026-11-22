@@ -198,10 +198,13 @@ def test_runner_factory_plugin_receives_separate_shared_settings_and_options(tmp
         runner_options={"ta_bin": "solver-a"},
     )
 
-    assert runner.run(
-        config=make_scenario(tmp_path).configspace.get_default_configuration(),
-        instance="fixture-instance",
-    )[1] == 2.0
+    assert (
+        runner.run(
+            config=make_scenario(tmp_path).configspace.get_default_configuration(),
+            instance="fixture-instance",
+        )[1]
+        == 2.0
+    )
 
 
 def test_plugin_startup_validation_runs_before_runner_creation(tmp_path):

@@ -1,14 +1,25 @@
 import importlib.util
 import inspect
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from ConfigSpace import Configuration
 from smac import Scenario
+from smac.runhistory.dataclasses import TrialInfo, TrialValue
 from smac.runhistory.enumerations import StatusType
 from smac.runner.abstract_runner import AbstractRunner
+
+type RunnerResult = tuple[
+    StatusType,
+    float,
+    float,
+    float,
+    dict[str, Any],
+]
+type PluginTargetFunction = Callable[..., Any]
 
 
 @dataclass(frozen=True)
@@ -23,61 +34,80 @@ class PluginSharedSettings:
 
     @property
     def ta_bin(self) -> str | None:
+        """Return the shared target binary using the legacy property name."""
         return self.target_binary
 
     @property
     def runsolver_bin(self) -> str | None:
+        """Return the shared runsolver binary using the legacy property name."""
         return self.runsolver_binary
 
     @property
     def run_obj(self) -> str:
+        """Return the shared objective using the legacy property name."""
         return self.run_objective
 
     def __getitem__(self, name: str) -> Any:
+        """Return a shared setting by mapping-style key lookup."""
         return getattr(self, name)
 
     def get(self, name: str, default: Any = None) -> Any:
+        """Return a shared setting, or a fallback for an unknown key."""
         return getattr(self, name, default)
 
 
 class PluginTargetRunner(AbstractRunner):
+    """Adapt a dynamic target-function plugin to SMAC's runner interface."""
+
     def __init__(
         self,
         scenario: Scenario,
-        target_function: Callable[..., Any],
+        target_function: PluginTargetFunction,
         plugin_options: dict[str, Any],
         shared_settings: PluginSharedSettings | None = None,
     ) -> None:
+        """Initialize a target-function runner.
+
+        Args:
+            scenario: SMAC scenario for the optimization run.
+            target_function: Dynamically loaded plugin target function.
+            plugin_options: Arbitrary plugin-owned option values.
+            shared_settings: Shared run settings, or defaults when omitted.
+        """
         super().__init__(scenario)
         self._target_function = target_function
         self._plugin_options = plugin_options
         self._shared_settings = shared_settings or PluginSharedSettings()
 
-    def submit_trial(self, trial_info) -> None:
+    def submit_trial(self, trial_info: TrialInfo) -> None:
+        """Execute and queue one plugin trial."""
         self._results_queue.append(self.run_wrapper(trial_info))
 
-    def iter_results(self):
+    def iter_results(self) -> Iterator[tuple[TrialInfo, TrialValue]]:
+        """Return and clear results currently queued by SMAC."""
         results = self._results_queue.copy()
         self._results_queue.clear()
         return iter(results)
 
     def wait(self) -> None:
-        return None
+        """Wait for synchronous plugin trials to finish."""
 
     def is_running(self) -> bool:
+        """Report whether asynchronous plugin execution is active."""
         return False
 
     def count_available_workers(self) -> int:
+        """Return the number of synchronous worker slots."""
         return 1
 
     def run(
         self,
-        config,
+        config: Configuration,
         instance: str | None = None,
         budget: float | None = None,
         seed: int | None = None,
         additional_info: dict[str, Any] | None = None,
-    ):
+    ) -> RunnerResult:
         cutoff = self._scenario.runtime_cutoff or 10
         seed = self._scenario.seed if seed is None else seed
         new_arguments = {
@@ -93,15 +123,23 @@ class PluginTargetRunner(AbstractRunner):
         except TypeError:
             try:
                 inspect.signature(self._target_function).bind(
-                    config, instance, cutoff, seed,
-                    self._shared_settings, self._plugin_options,
+                    config,
+                    instance,
+                    cutoff,
+                    seed,
+                    self._shared_settings,
+                    self._plugin_options,
                 )
             except TypeError:
                 pass
             else:
                 result = self._target_function(
-                    config, instance, cutoff, seed,
-                    self._shared_settings, self._plugin_options,
+                    config,
+                    instance,
+                    cutoff,
+                    seed,
+                    self._shared_settings,
+                    self._plugin_options,
                 )
                 return normalize_plugin_result(result)
             try:
@@ -141,7 +179,9 @@ def require_mapping(value: Any, name: str = "plugin options") -> dict[str, Any]:
     return dict(value)
 
 
-def normalize_choice(value: Any, choices: Iterable[str] | Mapping[str, str], name: str = "value") -> str:
+def normalize_choice(
+    value: Any, choices: Iterable[str] | Mapping[str, str], name: str = "value"
+) -> str:
     """Normalize a string choice, accepting case-insensitive matching for strings."""
 
     if isinstance(choices, Mapping):
@@ -195,7 +235,19 @@ def normalize_int(value: Any, name: str = "value") -> int:
     raise TypeError(f"{name} must be an integer")
 
 
-def normalize_plugin_result(result: Any):
+def normalize_plugin_result(result: Any) -> RunnerResult:
+    """Normalize a plugin scalar or result tuple into an SMAC run result.
+
+    Args:
+        result: Scalar cost or one of the supported 4/5-field tuple forms.
+
+    Returns:
+        Status, cost, wall time, CPU time, and plugin additional information.
+
+    Raises:
+        TypeError: If the result shape or value types are invalid.
+        ValueError: If a plugin status name is unknown.
+    """
     if isinstance(result, tuple) and len(result) in {4, 5}:
         status, cost, runtime, *tail = result
         if len(tail) == 1:
@@ -212,7 +264,11 @@ def normalize_plugin_result(result: Any):
             raise TypeError("Plugin status must be an SMAC StatusType or its name")
         if not isinstance(additional_info, dict):
             raise TypeError("Plugin additional information must be a dictionary")
-        if isinstance(cost, bool) or isinstance(runtime, bool) or isinstance(cpu_time, bool):
+        if (
+            isinstance(cost, bool)
+            or isinstance(runtime, bool)
+            or isinstance(cpu_time, bool)
+        ):
             raise TypeError("Plugin cost and timing values must be numbers")
         try:
             cost = float(cost)
@@ -247,7 +303,14 @@ def load_target_runner(
         run_objective=runner_options.get("run_obj", "runtime"),
         par_factor=runner_options.get("par_factor", 1.0),
     )
-    reserved = {"config", "instance", "cutoff", "seed", "shared_settings", "plugin_options"}
+    reserved = {
+        "config",
+        "instance",
+        "cutoff",
+        "seed",
+        "shared_settings",
+        "plugin_options",
+    }
     conflicts = reserved.intersection(options)
     if conflicts:
         names = ", ".join(sorted(conflicts))
@@ -276,15 +339,15 @@ def load_target_runner(
     if runner_factory is not None:
         if not callable(runner_factory):
             raise TypeError("Plugin 'create_runner' must be callable")
-        validator = getattr(module, "validate_options", None) or getattr(module, "validate_plugin_options", None)
+        validator = getattr(module, "validate_options", None) or getattr(
+            module, "validate_plugin_options", None
+        )
         if validator is not None:
             if not callable(validator):
                 raise TypeError("Plugin option validator must be callable")
             _call_plugin_validator(validator, shared_settings, options)
         try:
-            inspect.signature(runner_factory).bind(
-                scenario, shared_settings, options
-            )
+            inspect.signature(runner_factory).bind(scenario, shared_settings, options)
         except TypeError:
             factory_options = {**runner_options, **options}
             runner = runner_factory(scenario=scenario, options=factory_options)
@@ -298,7 +361,9 @@ def load_target_runner(
             "Plugin must export a callable named 'target_function' or 'create_runner'"
         )
 
-    validator = getattr(module, "validate_options", None) or getattr(module, "validate_plugin_options", None)
+    validator = getattr(module, "validate_options", None) or getattr(
+        module, "validate_plugin_options", None
+    )
     if validator is not None:
         if not callable(validator):
             raise TypeError("Plugin option validator must be callable")
