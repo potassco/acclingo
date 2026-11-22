@@ -44,8 +44,15 @@ No further installation is necessary and the main script can be executed via fol
 python scripts/acclingo --instance_dir <directory> <optional options>
 ```
 The directory with the instances is the only required parameter, all other options are optional, see `--help` for more information.
-Per default, `acclingo` retrieves a parameter configuration optimizing runtime for solving grounded instances from the parameter space described [here](pcs/all_params.pcs) using instances that may be gzipped from `<directory>` .
-We provide static binaries for Linux 64 of `runsolver 3.3.4` [here](binaries/).
+Per default, `acclingo` retrieves a parameter configuration optimizing runtime for solving grounded instances from the parameter space described [here](pcs/all_params.pcs) using instances that may be gzipped from `<directory>`.
+
+## External dependencies
+
+`clingo` and `runsolver` are external executables. They are not bundled with ACClingo. The solver is selected with `--binary` (default: `clingo`) and the resource monitor with `--runsolver` (default: `runsolver`); use paths or executable names that are available in the caller's environment. ACClingo uses `runsolver` to measure limits and time. It is not a solver and must not be confused with the `clingo` target binary.
+
+## Migration from the standalone wrapper
+
+The removed `binaries/wrapper.py` was an ACLib-style standalone adapter. It translated threaded and component-style parameter specifications, invoked gzip instances through a shell pipeline, and parsed solver stdout for ACLib-style SAT/UNSAT/TIMEOUT/INDETERMINATE result fields. The current TAE classes and plugin interface do not retain that adapter interface or promise full behavior equivalence. Use the built-in TAEs or a custom plugin for equivalent current-runner behavior, and configure the external solver and resource monitor explicitly.
 
 # Simple Example
 This simple example assumes that you have clingo installed. In this example we optimize the solving time for the instances inside the test-domain directory. We give it a 10 second cutoff per instance and configuration pair and a total wall time of 180 seconds. Run the following command while in the main acclingo folder:

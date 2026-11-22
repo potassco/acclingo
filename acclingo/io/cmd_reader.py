@@ -77,7 +77,7 @@ class CMDReader(object):
             help="SMAC output directory",
         )
         opt_opts.add_argument(
-            "--runsolver", default="binaries/runsolver", help="runsolver binary"
+            "--runsolver", default="runsolver", help="external runsolver binary"
         )
         opt_opts.add_argument(
             "--tae_class",
