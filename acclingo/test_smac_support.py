@@ -6,7 +6,7 @@ from ConfigSpace import Configuration, ConfigurationSpace, UniformIntegerHyperpa
 from smac import AlgorithmConfigurationFacade, Scenario
 from smac.runhistory.enumerations import StatusType
 
-from acclingo.io.cmd_reader import CMDReader
+from acclingo.io.cmd_reader import CMDReader, RunConfiguration
 from acclingo.smac_support import build_scenario
 from acclingo.tae.clasp_tae import ClaspTAE
 
@@ -25,6 +25,7 @@ def test_command_reader_applies_yaml_and_cli_precedence(tmp_path):
         ["--config", str(config_path), "--cutoff", "7"]
     )
 
+    assert isinstance(args, RunConfiguration)
     assert args.cutoff == 7
     assert args.ac_budget == 99
     assert args.memlimit == 2048
@@ -48,7 +49,9 @@ def test_command_reader_rejects_unknown_yaml_setting_and_invalid_type(tmp_path):
     (instance_directory / "one.lp").touch()
 
     unknown_config = tmp_path / "unknown.yaml"
-    unknown_config.write_text("instances: instances\nmispelled-cutoff: 1\n", encoding="utf-8")
+    unknown_config.write_text(
+        "instances: instances\nmispelled-cutoff: 1\n", encoding="utf-8"
+    )
     with pytest.raises(ValueError, match="Unknown general setting"):
         CMDReader().read_cmd(["--config", str(unknown_config)])
 
@@ -138,13 +141,13 @@ def test_command_reader_returns_flat_instances_and_modern_scenario_inputs(
         "sys.argv",
         [
             "acclingo",
-            "--instance_dir",
+            "--instance-dir",
             str(instance_directory),
-            "--ac_budget",
+            "--ac-budget",
             "42",
             "--cutoff",
             "7",
-            "--output_dir",
+            "--output-dir",
             str(tmp_path / "smac-output"),
         ],
     )

@@ -19,51 +19,33 @@ def resolve_executable(value: str) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the public command-line parser without automatic abbreviations."""
     parser = argparse.ArgumentParser(
         prog="acclingo",
         description="Configure and run clingo-based target programs.",
         allow_abbrev=False,
     )
-    parser.add_argument("-i", "--instance-dir", "--instance_dir", required=True)
+    parser.add_argument("-c", "--config")
+    parser.add_argument("-i", "--instance-dir")
     parser.add_argument("--solver", "--binary", default="clingo")
     parser.add_argument("--runsolver", default="runsolver")
-    parser.add_argument("-p", "--pcs-file", "--pcs_file", default=None)
-    parser.add_argument("--cutoff", "--run-cutoff", type=int, default=10)
-    parser.add_argument("--ac-budget", "--ac_budget", type=float, default=360)
-    parser.add_argument(
-        "--output-dir", "--output_dir", type=Path, default=Path("smac_output")
-    )
+    parser.add_argument("-p", "--pcs-file", default=None)
+    parser.add_argument("--cutoff", type=int, default=10)
+    parser.add_argument("--ac-budget", type=float, default=360)
+    parser.add_argument("--output-dir", type=Path, default=Path("smac_output"))
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the ACClingo command-line application."""
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    """Run the ACClingo command-line application.
 
-    try:
-        args.solver = resolve_executable(args.solver)
-        args.runsolver = resolve_executable(args.runsolver)
-    except argparse.ArgumentTypeError as error:
-        parser.error(str(error))
+    Args:
+        argv: Command-line arguments, or ``None`` to read ``sys.argv``.
 
+    Returns:
+        Exit status for the console entry point.
+    """
     from acclingo.acclingo import ACClingo
 
-    ACClingo().main(
-        argv=[
-            "--instance-dir",
-            args.instance_dir,
-            "--binary",
-            args.solver,
-            "--runsolver",
-            args.runsolver,
-            "--cutoff",
-            str(args.cutoff),
-            "--ac_budget",
-            str(args.ac_budget),
-            "--output_dir",
-            str(args.output_dir),
-        ]
-        + (["--pcs_file", args.pcs_file] if args.pcs_file is not None else [])
-    )
+    ACClingo().main(argv=None if argv is None else list(argv))
     return 0
