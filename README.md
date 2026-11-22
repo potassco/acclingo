@@ -39,6 +39,34 @@ The checks currently report existing lint and type errors. Type checking uses th
 
 # Usage
 
+The console command can be run with CLI options only:
+
+```sh
+acclingo --instance-dir test-domain/instances --cutoff 10 --ac-budget 180
+```
+
+Reusable run settings can be placed in a YAML file:
+
+```yaml
+instance-dir: test-domain/instances
+cutoff: 10
+ac-budget: 180
+binary: clingo
+runsolver: binaries/runsolver
+tae-args:
+  encoding: test-domain/blocks-encoding.lp
+  mode: clasp
+```
+
+```sh
+acclingo --config experiment.yaml
+acclingo --config experiment.yaml --cutoff 20 --output-dir smac-output
+```
+
+CLI values override YAML values, and YAML values override built-in defaults. YAML paths are relative to the YAML file. Paths passed on the CLI are relative to the working directory. A file passed as `--instance-dir` is an instance list, and entries in that file are relative to the list file.
+
+Unknown CLI options and automatic long-option abbreviations are rejected. Use `acclingo --help` for the supported options.
+
 No further installation is necessary and the main script can be executed via following commandline:
 ```
 python scripts/acclingo --instance_dir <directory> <optional options>

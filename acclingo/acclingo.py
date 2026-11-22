@@ -12,6 +12,10 @@ __maintainer__ = "Marius Lindauer"
 __license__ = "BSD"
 
 
+def main() -> None:
+    ACClingo().main()
+
+
 class ACClingo(object):
     def main(self):
         reader = CMDReader()

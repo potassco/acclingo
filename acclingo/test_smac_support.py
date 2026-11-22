@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from ConfigSpace import Configuration, ConfigurationSpace, UniformIntegerHyperparameter
 from smac import AlgorithmConfigurationFacade, Scenario
 from smac.runhistory.enumerations import StatusType
@@ -7,6 +9,67 @@ from smac.runhistory.enumerations import StatusType
 from acclingo.io.cmd_reader import CMDReader
 from acclingo.smac_support import build_scenario
 from acclingo.tae.clasp_tae import ClaspTAE
+
+
+def test_command_reader_applies_yaml_and_cli_precedence(tmp_path):
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "instance-dir: instances\ncutoff: 12\nac-budget: 99\n",
+        encoding="utf-8",
+    )
+
+    args, instances = CMDReader().read_cmd(
+        ["--config", str(config_path), "--cutoff", "7"]
+    )
+
+    assert args.cutoff == 7
+    assert args.ac_budget == 99
+    assert args.memlimit == 2048
+    assert instances == [str(instance_directory / "one.lp")]
+
+
+def test_command_reader_rejects_unknown_and_abbreviated_options(tmp_path):
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+
+    with pytest.raises(SystemExit):
+        CMDReader().read_cmd(["--inst", str(instance_directory)])
+    with pytest.raises(SystemExit):
+        CMDReader().read_cmd(["--unknown", "value"])
+
+
+def test_command_reader_rejects_unknown_yaml_setting_and_invalid_type(tmp_path):
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+
+    unknown_config = tmp_path / "unknown.yaml"
+    unknown_config.write_text("instances: instances\nmispelled-cutoff: 1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Unknown general setting"):
+        CMDReader().read_cmd(["--config", str(unknown_config)])
+
+    invalid_config = tmp_path / "invalid.yaml"
+    invalid_config.write_text("instances: instances\ncutoff: lots\n", encoding="utf-8")
+    with pytest.raises(TypeError, match="cutoff"):
+        CMDReader().read_cmd(["--config", str(invalid_config)])
+
+
+def test_command_reader_resolves_instance_list_entries_relative_to_list(tmp_path):
+    instance_directory = tmp_path / "lists"
+    instance_directory.mkdir()
+    instance_path = instance_directory / "nested.lp"
+    instance_path.touch()
+    list_path = instance_directory / "instances.txt"
+    list_path.write_text("nested.lp\n", encoding="utf-8")
+
+    args, instances = CMDReader().read_cmd(["--instance-dir", str(list_path)])
+
+    assert args.instance_dir == list_path.resolve()
+    assert instances == [str(instance_path.resolve())]
 
 
 def test_build_scenario_maps_modern_smac_settings(tmp_path):
