@@ -13,9 +13,9 @@ __license__ = "BSD"
 
 
 class ACClingo(object):
-    def main(self):
+    def main(self, argv=None):
         reader = CMDReader()
-        args_, instances = reader.read_cmd()
+        args_, instances = reader.read_cmd(argv)
 
         logging.basicConfig(level=args_.verbose_level)
         root_logger = logging.getLogger()

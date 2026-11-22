@@ -1,4 +1,5 @@
 from pathlib import Path
+from importlib import resources
 import shlex
 
 from ConfigSpace import Configuration, ConfigurationSpace
@@ -7,7 +8,14 @@ from ConfigSpace.read_and_write.pcs import read
 from acclingo import parse_options as option_parser
 
 
-def load_parameter_space(path: str | Path) -> ConfigurationSpace:
+def load_parameter_space(path: str | Path | None = None) -> ConfigurationSpace:
+    if path is None:
+        resource = resources.files("acclingo").joinpath(
+            "resources", "pcs", "all_params.pcs"
+        )
+        with resource.open("r", encoding="utf-8") as parameter_file:
+            return read(parameter_file)
+
     with Path(path).open(encoding="utf-8") as parameter_file:
         return read(parameter_file)
 
