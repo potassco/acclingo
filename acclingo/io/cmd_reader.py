@@ -200,7 +200,8 @@ class CMDReader(object):
             tae_args = yaml_settings["tae"]
         if not isinstance(tae_args, dict):
             raise TypeError("TAE arguments must be a mapping")
-        tae_args = self._resolve_tae_paths(tae_args, config_dir if yaml_value("tae-args", "tae") is not SUPPRESS and "tae_args" not in supplied else Path.cwd())
+        if not merged["tae_class"]:
+            tae_args = self._resolve_tae_paths(tae_args, config_dir if yaml_value("tae-args", "tae") is not SUPPRESS and "tae_args" not in supplied else Path.cwd())
         merged["tae_args"] = tae_args
 
         merged["verbose_level"] = {"INFO": logging.INFO, "DEBUG": logging.DEBUG}[merged["verbose_level"]]
