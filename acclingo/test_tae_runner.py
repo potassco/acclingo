@@ -1,3 +1,4 @@
+import gzip
 from pathlib import Path
 
 from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
@@ -112,7 +113,9 @@ def test_clasp_tae_uses_modern_runner_and_keeps_resource_limits(monkeypatch, tmp
     )
 
     assert isinstance(runner, AbstractRunner)
-    assert " -C 6 -M 512 " in command
+    assert isinstance(command, list)
+    assert command[command.index("-C") + 1] == "6"
+    assert command[command.index("-M") + 1] == "512"
     for path in (solver_file, watcher_file, config_file):
         Path(path).unlink(missing_ok=True)
 
@@ -139,7 +142,7 @@ def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
     monkeypatch.setattr(
         runner,
         "build_cmd",
-        lambda *args: (
+        lambda *args, **kwargs: (
             "command",
             str(solver_file),
             str(watcher_file),
@@ -170,3 +173,106 @@ def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
 
     assert result[:4] == (StatusType.SUCCESS, 2.5, 2.5, 2.0)
     assert result[4]["exit_code"] == 10
+
+
+def test_build_cmd_uses_argv_and_isolated_files(tmp_path, monkeypatch):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture instance;echo unsafe.lp"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo binary;echo unsafe",
+        runsolver_bin="runsolver binary;echo unsafe",
+        memlimit=512,
+        misc={"extra_args": ["--text=hello world", "$(echo unsafe)"]},
+    )
+    monkeypatch.chdir(tmp_path)
+
+    configuration = {"@0:F:backprop": "yes"}
+    first = runner.build_cmd(
+        configuration, "instance name;echo unsafe.lp", seed=3, cutoff=6
+    )
+    second = runner.build_cmd(
+        configuration, "instance name;echo unsafe.lp", seed=3, cutoff=6
+    )
+
+    assert isinstance(first[0], list)
+    assert first[0][0] == "setsid"
+    assert "runsolver binary;echo unsafe" in first[0]
+    assert "clingo binary;echo unsafe" in first[0]
+    assert "--text=hello world" in first[0]
+    assert "$(echo unsafe)" in first[0]
+    assert len({first[1], first[2], second[1], second[2]}) == 4
+
+    for path in (first[1], first[2], first[3], second[1], second[2], second[3]):
+        Path(path).unlink(missing_ok=True)
+
+
+def test_run_supports_compressed_instance_and_cleans_run_directory(
+    tmp_path, monkeypatch
+):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture.lp.gz"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        misc={"extra_args": ["--text=hello world", "$(echo unsafe)"]},
+    )
+    compressed = tmp_path / "fixture.lp.gz"
+    with gzip.open(compressed, "wb") as output:
+        output.write(b"a :- not b.\n")
+
+    captured = {}
+
+    class Process:
+        def __init__(self, command, **kwargs):
+            captured["command"] = command
+            captured["kwargs"] = kwargs
+
+        def communicate(self):
+            watcher = captured["command"][captured["command"].index("-w") + 1]
+            solver = captured["command"][captured["command"].index("-o") + 1]
+            seed_index = captured["command"].index("--seed")
+            instance_arg = captured["command"][seed_index - 1]
+            captured["paths"] = (watcher, solver)
+            captured["instance_arg"] = instance_arg
+            captured["instance_content"] = Path(instance_arg).read_bytes()
+            Path(watcher).write_text(
+                "runsolver_walltime: 1.000\nrunsolver_cputime: 0.900\n"
+                "Child status: 10\n",
+                encoding="utf-8",
+            )
+            Path(solver).write_text("SATISFIABLE\nTime : 1.00s\n", encoding="utf-8")
+            return "", ""
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", Process)
+    result = runner.run(
+        config={"@0:F:backprop": "yes"},
+        instance=str(compressed),
+        seed=3,
+    )
+
+    assert result[0] is StatusType.SUCCESS
+    assert "--text=hello world" in captured["command"]
+    assert "$(echo unsafe)" in captured["command"]
+    assert "shell" not in captured["kwargs"]
+    instance_arg = captured["instance_arg"]
+    assert captured["instance_content"] == b"a :- not b.\n"
+    assert not str(instance_arg).endswith(".gz")
+    assert Path(instance_arg).name.startswith("instance-")
+    for path in captured["paths"]:
+        assert not Path(path).exists()
