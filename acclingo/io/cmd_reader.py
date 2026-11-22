@@ -232,8 +232,14 @@ class CMDReader(object):
             }
         if not isinstance(tae_args, dict):
             raise TypeError("TAE arguments must be a mapping")
-        tae_args = self._resolve_tae_paths(tae_args, config_dir if tae_args_value is not SUPPRESS and "tae_args" not in supplied else Path.cwd())
-        self._validate_builtin_tae_settings(merged, tae_args)
+        if not merged["tae_class"]:
+            tae_args = self._resolve_tae_paths(
+                tae_args,
+                config_dir
+                if tae_args_value is not SUPPRESS and "tae_args" not in supplied
+                else Path.cwd(),
+            )
+            self._validate_builtin_tae_settings(merged, tae_args)
         merged["tae_args"] = tae_args
 
         merged["verbose_level"] = {"INFO": logging.INFO, "DEBUG": logging.DEBUG}[merged["verbose_level"]]

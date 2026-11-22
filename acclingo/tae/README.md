@@ -41,7 +41,28 @@ You can decide which formula to use by providing the key "cost_function" and a v
 
 `--tae_class` accepts a Python file without requiring SMAC inheritance. A plugin must export exactly one of these names:
 
-- `target_function(config, instance, cutoff, seed, **auxiliary_options)`: called once per trial. Auxiliary options come from `--tae_args`. Return a scalar cost, `(status, cost, runtime, additional_info)`, or `(status, cost, runtime, cpu_time, additional_info)`.
-- `create_runner(scenario, options)`: return an instance of SMAC's `AbstractRunner` for custom scheduling or execution behavior. `options` combines `--tae_args` with `ta_bin`, `runsolver_bin`, `memlimit`, `run_obj`, and `par_factor` from the CLI.
+- `target_function(config, instance, cutoff, seed, shared_settings, plugin_options)`: called once per trial. Shared run settings and arbitrary YAML/CLI TAE options are kept in separate arguments.
+- `create_runner(scenario, shared_settings, plugin_options)`: return an instance of SMAC's `AbstractRunner` for custom scheduling or execution behavior.
+
+Both styles receive `PluginSharedSettings` as `shared_settings`: `target_binary`, `runsolver_binary`, `memlimit`, `run_objective`, and `par_factor`. The plugin can also use the compatibility properties `ta_bin`, `runsolver_bin`, and `run_obj`. `plugin_options` contains only the values supplied through `tae_args` or `--tae-args`; keys are not rewritten or merged with shared settings.
+
+Plugins may export `validate_options(shared_settings, plugin_options)`. It runs while loading the plugin, before optimization starts. Reusable helpers include `require_mapping`, `require_string`, `normalize_choice`, `normalize_float`, and `normalize_int`.
 
 Statuses in tuple results may be SMAC `StatusType` values or their names, such as `"SUCCESS"` and `"TIMEOUT"`. A scalar cost is treated as a successful result with zero reported runtime. Missing exports, incompatible signatures, invalid result values, and non-runner factory results raise actionable errors.
+
+Example target-function plugin:
+
+```python
+from acclingo.tae.plugins import normalize_choice, normalize_float, require_mapping
+
+
+def validate_options(shared_settings, plugin_options):
+    require_mapping(plugin_options)
+    normalize_choice(plugin_options.get("mode", "fast"), {"fast": "fast", "slow": "slow"})
+
+
+def target_function(config, instance, cutoff, seed, shared_settings, plugin_options):
+    mode = normalize_choice(plugin_options["mode"], {"fast": "fast", "slow": "slow"})
+    cost = normalize_float(plugin_options.get("cost", 1.0))
+    return ("SUCCESS", cost, 0.0, {"mode": mode, "solver": shared_settings.target_binary})
+```

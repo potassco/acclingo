@@ -2,7 +2,6 @@ import os
 from pathlib import Path
 
 import pytest
-
 from ConfigSpace import Configuration, ConfigurationSpace, UniformIntegerHyperparameter
 from smac import AlgorithmConfigurationFacade, Scenario
 from smac.runhistory.enumerations import StatusType
@@ -38,6 +37,33 @@ def test_command_reader_applies_yaml_and_cli_precedence(tmp_path):
     assert args.ac_budget == 99
     assert args.memlimit == 2048
     assert instances == [str(instance_directory / "one.lp")]
+
+
+def test_custom_plugin_tae_values_pass_through_unchanged(tmp_path):
+    instance = tmp_path / "fixture.lp"
+    instance.touch()
+    plugin = tmp_path / "custom_plugin.py"
+    plugin.write_text("def target_function(): pass\n", encoding="utf-8")
+    runsolver = tmp_path / "runsolver"
+    runsolver.touch(mode=0o755)
+    config = tmp_path / "run.yaml"
+    config.write_text(
+        "instance-dir: .\n"
+        f"runsolver: {runsolver}\n"
+        "tae-class: custom_plugin.py\n"
+        "tae:\n"
+        "  encoding: relative/plugin.lp\n"
+        "  ta_bin: plugin-solver\n",
+        encoding="utf-8",
+    )
+
+    args, instances = CMDReader().read_cmd(["--config", str(config)])
+
+    assert args.tae_args == {
+        "encoding": "relative/plugin.lp",
+        "ta_bin": "plugin-solver",
+    }
+    assert str(instance.resolve()) in instances
 
 
 def test_command_reader_rejects_unknown_and_abbreviated_options(tmp_path):
