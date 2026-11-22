@@ -37,12 +37,11 @@ You can decide which formula to use by providing the key "cost_function" and a v
 --tae-args "{\"cost_function\": \"diverse\"}"
 ```
 
-# Building your own TAE
+# Custom target plugins
 
-To build your own TAE we can use the ```template_tae.py``` file as a starting point. Simply copy it and start working on the new file.
+`--tae_class` accepts a Python file without requiring SMAC inheritance. A plugin must export exactly one of these names:
 
-If your TAE has any arguments you should handle them inside the *handle_misc_args* function. The extra argument come mostly from the ```--tae-args``` option. Most importantly, in this function it is defined what type of run objective the TAE supports (either runtime or quality). An example of a misc argument to handle comes from the optimization TAE, which handles whether the "deep" or "diverse" cost function will be used based on the value in the misc dictionary.
+- `target_function(config, instance, cutoff, seed, **auxiliary_options)`: called once per trial. Auxiliary options come from `--tae_args`. Return a scalar cost, `(status, cost, runtime, additional_info)`, or `(status, cost, runtime, cpu_time, additional_info)`.
+- `create_runner(scenario, options)`: return an instance of SMAC's `AbstractRunner` for custom scheduling or execution behavior. `options` combines `--tae_args` with `ta_bin`, `runsolver_bin`, `memlimit`, `run_obj`, and `par_factor` from the CLI.
 
-Then, define how the cost for a given run is calculated using the *calculate_cost* function. The function receives the parsed output of the runsolver file aswell as the parsed output of the solver. It also receives the cutoff time of the run as a parameter. The return value should be the cost of the run as a float value.
-
-Finally, if your system has an output format that is different from clingo, or if you need to parse some data that is not already parsed by default you can use the functions *parse_extra_solver_data* and *parse_extra_runsolver_data*. Those function receive the full text of the output of the solver and runsolver respectively. Their return value should be a dictionary. It is important to note that the values parsed here will then be passed on to the cost function so that it can make use of them if necessary.
+Statuses in tuple results may be SMAC `StatusType` values or their names, such as `"SUCCESS"` and `"TIMEOUT"`. A scalar cost is treated as a successful result with zero reported runtime. Missing exports, incompatible signatures, invalid result values, and non-runner factory results raise actionable errors.

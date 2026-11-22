@@ -1,4 +1,4 @@
-from argparse import ArgumentParser 
+from argparse import ArgumentParser
 import json
 import pickle
 
@@ -8,14 +8,17 @@ FLAG = "F"
 SKIP = "S"
 SPECIAL = -1
 
+
 def read_traj_aclib(file_path):
     with open(file_path, "r") as f:
-        for line in f: pass
+        for line in f:
+            pass
 
     options_list = json.loads(line)[INCUMBENT]
-    options_list = [opt.replace("\'", "") for opt in options_list]
+    options_list = [opt.replace("'", "") for opt in options_list]
 
     return options_list
+
 
 def read_hydra_pkl(file_path):
     with open(file_path, "rb") as f:
@@ -27,6 +30,7 @@ def read_hydra_pkl(file_path):
 
     return options_lists
 
+
 def list_from_configspace(config):
 
     config_list = []
@@ -37,15 +41,19 @@ def list_from_configspace(config):
 
     return config_list
 
+
 def get_options_traj(file_path, thread_separator=" ", program=None):
-    
+
     options_list = read_traj_aclib(file_path)
     options = parse_options(options_list, thread_separator=thread_separator)
-    
+
     if program is not None:
+        from acclingo.extract_configs import test_options
+
         test_options(options, program)
 
     return options
+
 
 def get_options_hydra(file_path, thread_separator=" // ", program=None):
 
@@ -67,25 +75,28 @@ def get_options_hydra(file_path, thread_separator=" // ", program=None):
         main_config = main_config + " // ".join(options[1:])
 
     if program is not None:
+        from acclingo.extract_configs import test_options
+
         test_options(main_config, program)
 
     return main_config.replace(" // ", thread_separator)
 
+
 def parse_options(options, thread_separator=" "):
     arguments = {}
-    
+
     for opt in options:
         options, val = opt.split("=")
-     
+
         # take first argument out(useless), store name and then take name out
-        thread = options.split(":")[0].replace("@","")
+        thread = options.split(":")[0].replace("@", "")
         options = options.split(":")[1:]
         name = options[-1]
         options = options[:-1]
 
         if thread not in arguments:
             arguments[thread] = {}
-        
+
         if len(options) > 0 and options[0] == SKIP:
             continue
 
@@ -99,57 +110,71 @@ def parse_options(options, thread_separator=" "):
                 if val == "no":
                     arguments[thread][name][SPECIAL] = SKIP
 
-            elif options[0].lower() == u"no":
+            elif options[0].lower() == "no":
                 arguments[thread][name][1] = val
                 arguments[thread][name][SPECIAL] = "no"
             else:
                 # assign the value to the position given by the option
-                arguments[thread][name][int(options[0])] = val            
+                arguments[thread][name][int(options[0])] = val
 
         else:
             # if there are no options
             arguments[thread][name][1] = val
-    
+
     arg_str = ""
-    
-    for thread in sorted(arguments.keys()):
+
+    threads = sorted(arguments)
+    for thread_index, thread in enumerate(threads):
         thread_args = arguments[thread]
         for name, args in thread_args.items():
-            pre_arg_str=argstostring(name, args)
-            #deal with special cases
+            pre_arg_str = argstostring(name, args)
+            # deal with special cases
             if "no-vsids-progress" in pre_arg_str:
-                pre_arg_str = pre_arg_str.replace("--no-vsids-progress", "--vsids-progress=no")
+                pre_arg_str = pre_arg_str.replace(
+                    "--no-vsids-progress", "--vsids-progress=no"
+                )
             if "dom-heur" in pre_arg_str:
                 # this is for asprin's python parameter since python params use a space to spread multi args instead of ,
                 pre_arg_str = pre_arg_str.replace(",", " ")
 
             arg_str += pre_arg_str + " "
 
-        # add separator between thread arguments    
-        arg_str += thread_separator
+        if thread_index < len(threads) - 1:
+            arg_str += thread_separator
 
-    return arg_str.replace("  ", " ") # dont have 2 spaces in a row for no reason
+    return arg_str.replace("  ", " ")  # dont have 2 spaces in a row for no reason
+
 
 def argstostring(name, args):
 
     # deal with special solver argument
     if name == "solver":
         return ""
-    
+
     # dealing with special options in the options
     if SPECIAL in args:
         if args[SPECIAL] == SKIP:
             return ""
         if args[SPECIAL] == "no":
-            if args[1] == u"no":
+            if args[1] == "no":
                 return "--no-" + name
             else:
-                # for eq=0 ?? 
-                return "--" + name + "=" + ",".join([args[pos] for pos in sorted(args) if pos > 0])
+                # for eq=0 ??
+                return (
+                    "--"
+                    + name
+                    + "="
+                    + ",".join([args[pos] for pos in sorted(args) if pos > 0])
+                )
 
     elif len(args) > 0:
-        return "--" + name + "=" + ",".join([args[pos] for pos in sorted(args) if pos != SPECIAL])
-    
+        return (
+            "--"
+            + name
+            + "="
+            + ",".join([args[pos] for pos in sorted(args) if pos != SPECIAL])
+        )
+
     else:
         # flags
         return "--" + name

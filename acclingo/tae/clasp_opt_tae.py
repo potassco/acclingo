@@ -1,91 +1,83 @@
-import sys
-import os
-import random
-import re
-from subprocess import Popen, PIPE
-from math import log2
+import csv
+from pathlib import Path
+
+from smac import Scenario
 
 from acclingo.tae.clasp_tae import ClaspTAE
+from acclingo.tae.quality import calculate_quality_cost
 
-from smac.tae import StatusType
-from smac.stats.stats import Stats
-from smac.utils.constants import MAXINT
-
-__author__ = "Marius Lindauer"
-__license__ = "3-clause BSD"
-
-float_regex = '[+-]?\d+(?:\.\d+)?(?:[eE][+-]\d+)?'
 
 class ClaspOptTAE(ClaspTAE):
-
-    
-    def __init__(self, *args, **kwargs
-                 ):
-
-        super().__init__(*args, **kwargs)
-
     def handle_misc_args(self, misc):
-
         if self.run_obj != "quality":
-            raise Exception("Run objective {} not supported. This TAE only supports 'quality'".format(self.run_obj))
-        
+            raise ValueError("ClaspOptTAE only supports the 'quality' objective")
 
-        self.best_known=dict();
-        if "best_known" in misc:
-            with open(misc["best_known"]) as f:
-                for line in f.readlines():
-                   self.best_known[line.split(',')[0].strip()]=int(line.split(',')[1].strip())
+        self.cost_function = misc.get("cost_function", "diverse")
+        if self.cost_function not in {"diverse", "deep"}:
+            raise ValueError("cost_function must be either 'diverse' or 'deep'")
 
-        self.cost_func = self.scale_time_by_cost
+        bounds_file = misc.get("best_known")
+        if bounds_file is None:
+            raise ValueError(
+                "ClaspOptTAE requires --tae_args with a 'best_known' CSV path"
+            )
 
-        if "cost_function" in misc:
-            if misc["cost_function"] == "diverse":
-                self.cost_func = self.scale_time_by_cost
-            elif misc["cost_function"] == "deep":
-                self.cost_func = self.sum_time_and_weight
+        self.best_known = {}
+        with Path(bounds_file).open(encoding="utf-8", newline="") as csv_file:
+            for row in csv.reader(csv_file):
+                if len(row) >= 2:
+                    self.best_known[row[0].strip()] = float(row[1])
 
-    def scale_time_by_cost(self, runtime, quality, cutoff):
+        missing_bounds = [
+            instance
+            for instance in self._scenario.instances or []
+            if not any(key in self.best_known for key in self._instance_keys(instance))
+        ]
+        if missing_bounds:
+            raise ValueError(
+                "Missing best-known quality bounds for instances: "
+                + ", ".join(missing_bounds)
+            )
 
-        if quality == None or runtime == None:
-            cost = cutoff * self.par_factor
-        else:
-            best = self.best_known[os.path.splitext(os.path.basename(instance))[0]]
-            diff = float(rs_output["ta_quality"]) - float(best)
-            prct = float(best)/100.0 if best!=0 else 1.0
-            cost = min(float(cutoff * self.par_factor),ta_runtime*(1+(diff/prct))
+    def evaluate_result(self, solver_output, runsolver_output, cutoff, instance=None):
+        status, _, runtime, cpu_time, additional_info = super().evaluate_result(
+            solver_output,
+            runsolver_output,
+            cutoff,
+            instance,
+        )
+        cost = calculate_quality_cost(
+            cost_function=self.cost_function,
+            status=status,
+            runtime=runtime,
+            quality=additional_info.get("quality"),
+            cutoff=cutoff,
+            par_factor=self.par_factor,
+            best_known=next(
+                (
+                    self.best_known[key]
+                    for key in self._instance_keys(instance)
+                    if key in self.best_known
+                ),
+                None,
+            ),
+        )
+        return status, cost, runtime, cpu_time, additional_info
 
-        return cost
+    @staticmethod
+    def _instance_keys(instance):
+        name = Path(instance).name
+        name = name[:-3] if name.endswith(".gz") else name
+        return name, Path(name).stem
 
-    def sum_time_and_weight(self, runtime, quality, cutoff):
 
-        if quality == None or runtime == None:
-            cost = self.par_factor
-        else:
-            
-            best = self.best_known[os.path.splitext(os.path.basename(instance))[0]]
-            if best == 0: 
-                best = 1
-
-        if quality == 0:
-            quality == 0.1
-
-        solution_quality = 1 - log2(float(best)/float(quality))
-
-        runtime_quality = float(runtime)/float(cutoff)
-
-        cost = min(self.par_factor, runtime_quality + solution_quality)
-
-        return cost
-
-    def calculate_cost(self, rs_output, solver_output, cutoff):
-
-        if rs_output["ta_runtime"] is not None:
-            ta_runtime = rs_output["ta_runtime"]
-        elif solver_output["clingo_runtime"] is not None:
-            ta_runtime = solver_output["clingo_runtime"]
-        else:
-            ta_runtime = None
-
-        cost = self.cost_func(ta_runtime, solver_output["ta_quality"], cutoff)
-        
-        return cost
+def create_runner(scenario: Scenario, options: dict):
+    return ClaspOptTAE(
+        scenario,
+        ta_bin=options["ta_bin"],
+        runsolver_bin=options["runsolver_bin"],
+        memlimit=options["memlimit"],
+        run_obj=options["run_obj"],
+        par_factor=options["par_factor"],
+        misc=options,
+    )

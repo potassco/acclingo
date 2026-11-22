@@ -1,72 +1,79 @@
-import inspect
 import logging
-import importlib.util
+from smac import AlgorithmConfigurationFacade
 
-from smac.facade.smac_ac_facade import SMAC4AC
-from smac.intensification.intensification import Intensifier
-from smac.scenario.scenario import Scenario
-
+from acclingo.configspace import format_incumbent_command, load_parameter_space
 from acclingo.io.cmd_reader import CMDReader
 from acclingo.tae.clasp_tae import ClaspTAE
-
-from acclingo import extract_configs
-
-import re
+from acclingo.tae.plugins import load_target_runner
+from acclingo.smac_support import build_scenario
 
 
-__maintainer__='Marius Lindauer'
+__maintainer__ = "Marius Lindauer"
 __license__ = "BSD"
 
+
 class ACClingo(object):
-    
-    def __init__(self):
-        '''
-            Constructor
-        ''' 
-        
     def main(self):
-        '''
-            main method
-        '''
-        
         reader = CMDReader()
-        args_, scen_opts = reader.read_cmd()
-        
-        # change log level
+        args_, instances = reader.read_cmd()
+
         logging.basicConfig(level=args_.verbose_level)
         root_logger = logging.getLogger()
         root_logger.setLevel(args_.verbose_level)
-        
-        scen = Scenario(scen_opts)
 
-        tae_args = {"ta_bin": args_.binary, "runsolver_bin": args_.runsolver, 
-                "memlimit": args_.memlimit,
-                "run_obj": args_.run_obj,
-                "par_factor": args_.par_factor,
-                "misc": args_.tae_args}
-        
+        parameter_space = load_parameter_space(args_.pcs_file)
+        scenario = build_scenario(
+            parameter_space,
+            instances,
+            objective=args_.run_obj,
+            seed=args_.seed,
+            wallclock_limit=args_.ac_budget,
+            runtime_cutoff=args_.cutoff,
+            output_directory=args_.output_dir,
+        )
         if args_.tae_class:
-            spec = importlib.util.spec_from_file_location("tae",args_.tae_class)
-            tae_module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(tae_module)
-            tae_class = inspect.getmembers(tae_module, inspect.isclass)[0][1]
-
+            runner = load_target_runner(
+                args_.tae_class,
+                scenario,
+                args_.tae_args,
+                runner_options={
+                    "ta_bin": args_.binary,
+                    "runsolver_bin": args_.runsolver,
+                    "memlimit": args_.memlimit,
+                    "run_obj": args_.run_obj,
+                    "par_factor": args_.par_factor,
+                },
+            )
         else:
-            tae_class = ClaspTAE
-            
-        smac = SMAC4AC(scenario=scen, rng=args_.seed, tae_runner=tae_class, tae_runner_kwargs=tae_args)
+            runner = ClaspTAE(
+                scenario,
+                ta_bin=args_.binary,
+                runsolver_bin=args_.runsolver,
+                memlimit=args_.memlimit,
+                run_obj=args_.run_obj,
+                par_factor=args_.par_factor,
+                misc=args_.tae_args,
+            )
+        facade = AlgorithmConfigurationFacade(
+            scenario,
+            target_function=runner,
+            overwrite=True,
+        )
+        incumbent = facade.optimize()
+        if isinstance(incumbent, list):
+            if len(incumbent) != 1:
+                raise RuntimeError(
+                    "Expected a single incumbent for the configured objective"
+                )
+            incumbent = incumbent[0]
 
-        conf = smac.optimize()
-
-        print("\n")
-        config = extract_configs.parse_options_from_folder(smac.output_dir, add_defaults=False, thread_separator=" || ", hydra=False)
-
-        matches = re.findall(r"\|\|", config)
-
-        if len(matches) == 2:
-            print("Best configuration as a clingo readable command line (folder ; command line):\n")
-            print(config.replace("||", ""))
-
-        elif len(matches) > 2:
-            print("Best configuration with || as thread separator (folder ; preprocess options || options for thread 1 || thread 2 || ... :\n")
-            print(config)
+        print("\nBest configuration as a clingo-readable command line:\n")
+        print(
+            format_incumbent_command(
+                incumbent,
+                binary=args_.binary,
+                thread_separator=" // ",
+            )
+        )
+        print(f"SMAC output directory: {scenario.output_directory}")
+        return incumbent

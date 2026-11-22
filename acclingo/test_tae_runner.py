@@ -1,0 +1,172 @@
+from pathlib import Path
+
+from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
+from smac import Scenario
+from smac.runhistory.enumerations import StatusType
+from smac.runner.abstract_runner import AbstractRunner
+
+from acclingo.tae.clasp_tae import ClaspTAE
+from acclingo.tae.runtime import evaluate_run_result
+
+
+def test_success_uses_observed_runtime_and_cpu_time():
+    result = evaluate_run_result(
+        solver_output="SATISFIABLE\nOptimization: 42\nTime : 1.25s\n",
+        runsolver_output=(
+            "runsolver_walltime: 1.250\nrunsolver_cputime: 1.100\nChild status: 10\n"
+        ),
+        cutoff=10,
+        par_factor=10,
+    )
+
+    status, cost, runtime, cpu_time, additional_info = result
+    assert status is StatusType.SUCCESS
+    assert cost == 1.25
+    assert runtime == 1.25
+    assert cpu_time == 1.1
+    assert additional_info["quality"] == 42
+    assert additional_info["exit_code"] == 10
+
+
+def test_timeout_uses_penalized_runtime_cost():
+    status, cost, runtime, cpu_time, additional_info = evaluate_run_result(
+        solver_output="s UNKNOWN\n",
+        runsolver_output=(
+            "runsolver_max_cpu_time_exceeded\n"
+            "runsolver_walltime: 10.000\n"
+            "runsolver_cputime: 9.500\n"
+            "Child status: 137\n"
+        ),
+        cutoff=10,
+        par_factor=5,
+    )
+
+    assert status is StatusType.TIMEOUT
+    assert cost == 50
+    assert runtime == 10
+    assert cpu_time == 9.5
+    assert additional_info["failure_reason"] == "cutoff"
+
+
+def test_memory_limit_is_distinguished_from_timeout():
+    status, cost, runtime, _, additional_info = evaluate_run_result(
+        solver_output="",
+        runsolver_output=(
+            "runsolver_max_memory_limit_exceeded\nrunsolver_walltime: 3.000\n"
+        ),
+        cutoff=10,
+        par_factor=5,
+    )
+
+    assert status is StatusType.MEMORYOUT
+    assert cost == 50
+    assert runtime == 3
+    assert additional_info["failure_reason"] == "memory_limit"
+
+
+def test_abort_and_crash_have_distinct_failure_reasons():
+    aborted = evaluate_run_result(
+        solver_output="clingo aborted by signal\n",
+        runsolver_output="Child status: 130\n",
+        cutoff=10,
+        par_factor=5,
+    )
+    crashed = evaluate_run_result(
+        solver_output="internal error\n",
+        runsolver_output="Child status: 1\n",
+        cutoff=10,
+        par_factor=5,
+    )
+
+    assert aborted[0] is StatusType.CRASHED
+    assert aborted[4]["failure_reason"] == "abort"
+    assert crashed[0] is StatusType.CRASHED
+    assert crashed[4]["failure_reason"] == "missing_solver_result"
+    assert aborted[4]["failure_reason"] != crashed[4]["failure_reason"]
+
+
+def test_clasp_tae_uses_modern_runner_and_keeps_resource_limits(monkeypatch, tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        memlimit=512,
+        par_factor=5,
+    )
+    monkeypatch.chdir(tmp_path)
+
+    command, solver_file, watcher_file, config_file = runner.build_cmd(
+        {"@0:solver": "clingo", "@0:F:backprop": "yes", "@1:F:local-restarts": "yes"},
+        "fixture-instance",
+        seed=3,
+        cutoff=6,
+    )
+
+    assert isinstance(runner, AbstractRunner)
+    assert " -C 6 -M 512 " in command
+    for path in (solver_file, watcher_file, config_file):
+        Path(path).unlink(missing_ok=True)
+
+
+def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        par_factor=5,
+    )
+    solver_file = tmp_path / "solver.out"
+    watcher_file = tmp_path / "runsolver.out"
+    config_file = tmp_path / "config.tmp"
+    monkeypatch.setattr(
+        runner,
+        "build_cmd",
+        lambda *args: (
+            "command",
+            str(solver_file),
+            str(watcher_file),
+            str(config_file),
+        ),
+    )
+
+    class Process:
+        def communicate(self):
+            solver_file.write_text("SATISFIABLE\nTime : 2.50s\n", encoding="utf-8")
+            watcher_file.write_text(
+                "runsolver_walltime: 2.500\nrunsolver_cputime: 2.000\nChild status: 10\n",
+                encoding="utf-8",
+            )
+            return "", ""
+
+    monkeypatch.setattr(
+        "acclingo.tae.clasp_tae.Popen", lambda *args, **kwargs: Process()
+    )
+
+    result = runner.run(
+        config={},
+        instance="fixture-instance",
+        budget=None,
+        seed=3,
+        additional_info={},
+    )
+
+    assert result[:4] == (StatusType.SUCCESS, 2.5, 2.5, 2.0)
+    assert result[4]["exit_code"] == 10

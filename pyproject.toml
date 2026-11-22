@@ -2,6 +2,10 @@
 name = "acclingo"
 version = "0.1.0"
 requires-python = ">=3.12"
+dependencies = [
+    "ConfigSpace>=1.2.2",
+    "smac==2.4.1",
+]
 
 [dependency-groups]
 dev = [
