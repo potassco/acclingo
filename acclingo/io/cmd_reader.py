@@ -22,7 +22,7 @@ class CMDReader(object):
         self.logger = logging.getLogger("CMDReader")
         pass
 
-    def read_cmd(self):
+    def read_cmd(self, argv=None):
         """
         reads command line options
 
@@ -31,9 +31,14 @@ class CMDReader(object):
             args_: parsed arguments; return of parse_args of ArgumentParser
         """
 
-        parser = ArgumentParser(formatter_class=ArgumentDefaultsHelpFormatter)
+        parser = ArgumentParser(
+            formatter_class=ArgumentDefaultsHelpFormatter,
+            allow_abbrev=False,
+        )
         req_opts = parser.add_argument_group("Required Options")
         req_opts.add_argument(
+            "-i",
+            "--instance-dir",
             "--instance_dir",
             required=True,
             help="directory with instances (not recursive",
@@ -64,10 +69,14 @@ class CMDReader(object):
             help="Factor by which to penalize unsolved instances. Usage may differ based on TAE used.",
         )
 
-        opt_opts.add_argument("--binary", default="clingo", help="target binary")
         opt_opts.add_argument(
+            "--solver", "--binary", dest="binary", default="clingo", help="target binary"
+        )
+        opt_opts.add_argument(
+            "-p",
+            "--pcs-file",
             "--pcs_file",
-            default="pcs/all_params.pcs",
+            default=None,
             help="parameter configuration file",
         )
         opt_opts.add_argument(
@@ -77,7 +86,7 @@ class CMDReader(object):
             help="SMAC output directory",
         )
         opt_opts.add_argument(
-            "--runsolver", default="binaries/runsolver", help="runsolver binary"
+            "--runsolver", default="runsolver", help="runsolver binary"
         )
         opt_opts.add_argument(
             "--tae_class",
@@ -96,7 +105,7 @@ class CMDReader(object):
             "--tae_args", default="{}", help="Miscellaneous options for the TAE"
         )
 
-        args_, _ = parser.parse_known_args()
+        args_ = parser.parse_args(argv)
         self._check_args(args_)
         args_.tae_args = json.loads(args_.tae_args)
 

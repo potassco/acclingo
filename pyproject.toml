@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "acclingo"
 version = "0.1.0"
@@ -7,8 +11,18 @@ dependencies = [
     "smac==2.4.1",
 ]
 
+[project.scripts]
+acclingo = "acclingo.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["acclingo*"]
+
+[tool.setuptools.package-data]
+acclingo = ["resources/pcs/*.pcs"]
+
 [dependency-groups]
 dev = [
+    "build>=1.2",
     "pytest>=8.0",
     "ruff>=0.15.0",
     "ty>=0.0.1",

@@ -1,20 +1,19 @@
 from pathlib import Path
+from typing import cast
 
+import pytest
 from ConfigSpace import (
     Categorical,
     Configuration,
     ConfigurationSpace,
     UniformIntegerHyperparameter,
 )
-import pytest
-from typing import cast
 
 from acclingo.configspace import (
     configuration_to_solver_options,
     format_incumbent_command,
     load_parameter_space,
 )
-
 
 PARAMETER_FILES = (
     "all_params.pcs",
@@ -30,6 +29,13 @@ def test_load_parameter_space_reads_maintained_files(parameter_file):
     repository_root = Path(__file__).resolve().parents[1]
 
     parameter_space = load_parameter_space(repository_root / "pcs" / parameter_file)
+
+    assert len(parameter_space) > 0
+    assert parameter_space.get_default_configuration() is not None
+
+
+def test_load_default_parameter_space_from_package_resources():
+    parameter_space = load_parameter_space(None)
 
     assert len(parameter_space) > 0
     assert parameter_space.get_default_configuration() is not None

@@ -39,13 +39,22 @@ The checks currently report existing lint and type errors. Type checking uses th
 
 # Usage
 
-No further installation is necessary and the main script can be executed via following commandline:
+Install ACClingo and expose the `acclingo` command:
+
 ```
-python scripts/acclingo --instance_dir <directory> <optional options>
+python -m pip install .
+acclingo --help
 ```
-The directory with the instances is the only required parameter, all other options are optional, see `--help` for more information.
-Per default, `acclingo` retrieves a parameter configuration optimizing runtime for solving grounded instances from the parameter space described [here](pcs/all_params.pcs) using instances that may be gzipped from `<directory>` .
-We provide static binaries for Linux 64 of `runsolver 3.3.4` [here](binaries/).
+
+The instance directory is required when starting optimization:
+
+```
+acclingo --instance-dir <directory> [options]
+```
+
+The package includes a verified clingo 5 parameter space and uses it when `--pcs-file` is omitted. Supply `--pcs-file <path>` to use another parameter-space file; ACClingo does not detect solver versions automatically.
+
+Clingo and runsolver are external executables and are not bundled with the package. Install them separately and select them with `--solver <path-or-name>` and `--runsolver <path-or-name>` (the defaults are `clingo` and `runsolver`). They must be executable or available on `PATH`.
 
 # Simple Example
 This simple example assumes that you have clingo installed. In this example we optimize the solving time for the instances inside the test-domain directory. We give it a 10 second cutoff per instance and configuration pair and a total wall time of 180 seconds. Run the following command while in the main acclingo folder:
