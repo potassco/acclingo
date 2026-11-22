@@ -55,6 +55,11 @@ class ClaspTAE(AbstractRunner):
 
         self.mode = "clingo"
         misc = misc or {}
+        if "encoding" in misc and not isinstance(misc["encoding"], str):
+            raise TypeError("encoding must be a string path")
+        if "mode" in misc and not isinstance(misc["mode"], str):
+            raise TypeError("mode must be a string")
+
         self.extra_args = misc.get("extra_args", [])
         if not isinstance(self.extra_args, list) or not all(
             isinstance(argument, str) for argument in self.extra_args

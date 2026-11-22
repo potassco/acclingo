@@ -90,12 +90,31 @@ python scripts/acclingo --instance_dir <directory> --fn_suffix ".gz" --binary <s
 - `--tae_class acclingo/tae/clasp_opt_tae.py`: TAE that expects `<solver>` to be a `clingo` binary and grounded instances to include `#minimize` statements. If no solution was found or the resulting cost is bigger then the ParN score, the ParN score is returned as costs. Per default 10*cutoff. Otherwise the cost is runtime times percental difference of achieved quality to best known bound.
 - `--tae_args "{\"best_known\": \"<csv file>\"}"`: String in json format that passes auxiliary arguments to the TAE. The TAE expects the csv file to have instance names without extension in the first column and integers representing the best known bound in the second.
 
-# Additional Options
+# Built-in TAE configuration
 
-The --tae_args can also be used to change the mode of clingo. By default it is set to "clasp". If the instances require an additional file(encoding) to run, you can also provide it with the --tae_args option using "encoding":
+Configure built-in runner settings in YAML with `tae-args`:
+
+```yaml
+instance-dir: instances
+run-obj: runtime
+tae-args:
+  encoding: encodings/problem.lp
+  mode: clingo
+  extra_args:
+    - --heuristic=domain
 ```
---tae_args "{\"mode\": \"clingo\", \"encoding\": \"path/to/encoding.lp\"}"
+
+For quality optimization, set `run-obj: quality` and provide the best-known bounds CSV:
+
+```yaml
+instance-dir: instances
+run-obj: quality
+tae-args:
+  cost_function: deep
+  best_known: bounds.csv
 ```
+
+`cost_function` accepts `diverse` or `deep`. Encoding and best-known paths are resolved relative to the YAML file. `extra_args` must be a list of strings. CLI `--tae-args` remains available for compatibility, but structured YAML is the preferred interface.
 
 # Real-solver baseline
 
