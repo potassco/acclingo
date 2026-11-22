@@ -136,7 +136,7 @@ class CMDReader(object):
             "binary": "clingo",
             "pcs_file": "pcs/all_params.pcs",
             "output_dir": Path("smac_output"),
-            "runsolver": "binaries/runsolver",
+            "runsolver": "runsolver",
             "tae_class": None,
             "seed": 12345,
             "verbose_level": "INFO",

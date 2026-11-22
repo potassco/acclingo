@@ -155,6 +155,7 @@ def test_command_reader_returns_flat_instances_and_modern_scenario_inputs(
     assert args.ac_budget == 42
     assert args.cutoff == 7
     assert args.output_dir == tmp_path / "smac-output"
+    assert args.runsolver == "runsolver"
 
 
 def test_facade_runs_clasp_abstract_runner_and_returns_incumbent(monkeypatch, tmp_path):

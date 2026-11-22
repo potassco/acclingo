@@ -54,7 +54,13 @@ acclingo --instance-dir <directory> [options]
 
 The package includes a verified clingo 5 parameter space and uses it when `--pcs-file` is omitted. Supply `--pcs-file <path>` to use another parameter-space file; ACClingo does not detect solver versions automatically.
 
-Clingo and runsolver are external executables and are not bundled with the package. Install them separately and select them with `--solver <path-or-name>` and `--runsolver <path-or-name>` (the defaults are `clingo` and `runsolver`). They must be executable or available on `PATH`.
+## External dependencies
+
+`clingo` and `runsolver` are external executables. They are not bundled with ACClingo. The solver is selected with `--binary` or `--solver` (default: `clingo`) and the resource monitor with `--runsolver` (default: `runsolver`). Use paths or executable names available in the caller's environment. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.
+
+## Migration from the standalone wrapper
+
+The removed `binaries/wrapper.py` was an ACLib-style standalone adapter. It translated threaded and component-style parameter specifications, invoked gzip instances through a shell pipeline, and parsed solver stdout for ACLib-style result fields. The current TAE classes and plugin interface do not retain that adapter interface or promise full behavior equivalence.
 
 # Simple Example
 This simple example assumes that you have clingo installed. In this example we optimize the solving time for the instances inside the test-domain directory. We give it a 10 second cutoff per instance and configuration pair and a total wall time of 180 seconds. Run the following command while in the main acclingo folder:
