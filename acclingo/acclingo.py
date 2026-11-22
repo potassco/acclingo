@@ -4,6 +4,8 @@ from smac import AlgorithmConfigurationFacade
 from acclingo.configspace import format_incumbent_command, load_parameter_space
 from acclingo.io.cmd_reader import CMDReader
 from acclingo.tae.clasp_tae import ClaspTAE
+from acclingo.tae.clasp_opt_tae import ClaspOptTAE
+from acclingo.tae.asprin_tae import AsprinTAE
 from acclingo.tae.plugins import load_target_runner
 from acclingo.smac_support import build_scenario
 
@@ -36,17 +38,68 @@ class ACClingo(object):
             output_directory=args_.output_dir,
         )
         if args_.tae_class:
-            runner = load_target_runner(
-                args_.tae_class,
+            class_name = str(args_.tae_class).lower()
+            builtin_by_name = {
+                "clasp": ClaspTAE,
+                "clasp_tae": ClaspTAE,
+                "runtime": ClaspTAE,
+                "quality": ClaspOptTAE,
+                "clasp_opt_tae": ClaspOptTAE,
+                "asprin": AsprinTAE,
+                "asprin_tae": AsprinTAE,
+            }
+            if class_name in builtin_by_name:
+                runner = builtin_by_name[class_name](
+                    scenario,
+                    ta_bin=args_.binary,
+                    runsolver_bin=args_.runsolver,
+                    memlimit=args_.memlimit,
+                    run_obj=args_.run_obj,
+                    par_factor=args_.par_factor,
+                    misc=args_.tae_args,
+                )
+            elif "clasp_opt_tae.py" in class_name:
+                runner = ClaspOptTAE(
+                    scenario,
+                    ta_bin=args_.binary,
+                    runsolver_bin=args_.runsolver,
+                    memlimit=args_.memlimit,
+                    run_obj=args_.run_obj,
+                    par_factor=args_.par_factor,
+                    misc=args_.tae_args,
+                )
+            elif "asprin_tae.py" in class_name:
+                runner = AsprinTAE(
+                    scenario,
+                    ta_bin=args_.binary,
+                    runsolver_bin=args_.runsolver,
+                    memlimit=args_.memlimit,
+                    run_obj=args_.run_obj,
+                    par_factor=args_.par_factor,
+                    misc=args_.tae_args,
+                )
+            else:
+                runner = load_target_runner(
+                    args_.tae_class,
+                    scenario,
+                    args_.tae_args,
+                    runner_options={
+                        "ta_bin": args_.binary,
+                        "runsolver_bin": args_.runsolver,
+                        "memlimit": args_.memlimit,
+                        "run_obj": args_.run_obj,
+                        "par_factor": args_.par_factor,
+                    },
+                )
+        elif args_.run_obj == "quality":
+            runner = ClaspOptTAE(
                 scenario,
-                args_.tae_args,
-                runner_options={
-                    "ta_bin": args_.binary,
-                    "runsolver_bin": args_.runsolver,
-                    "memlimit": args_.memlimit,
-                    "run_obj": args_.run_obj,
-                    "par_factor": args_.par_factor,
-                },
+                ta_bin=args_.binary,
+                runsolver_bin=args_.runsolver,
+                memlimit=args_.memlimit,
+                run_obj=args_.run_obj,
+                par_factor=args_.par_factor,
+                misc=args_.tae_args,
             )
         else:
             runner = ClaspTAE(

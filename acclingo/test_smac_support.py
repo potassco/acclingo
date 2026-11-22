@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,14 @@ from smac.runhistory.enumerations import StatusType
 from acclingo.io.cmd_reader import CMDReader
 from acclingo.smac_support import build_scenario
 from acclingo.tae.clasp_tae import ClaspTAE
+
+
+@pytest.fixture(autouse=True)
+def fake_external_executables(tmp_path, monkeypatch):
+    for name in ("clingo", "runsolver"):
+        executable = tmp_path / name
+        executable.touch(mode=0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
 
 
 def test_command_reader_applies_yaml_and_cli_precedence(tmp_path):
@@ -40,6 +49,110 @@ def test_command_reader_rejects_unknown_and_abbreviated_options(tmp_path):
         CMDReader().read_cmd(["--inst", str(instance_directory)])
     with pytest.raises(SystemExit):
         CMDReader().read_cmd(["--unknown", "value"])
+
+
+def test_command_reader_structured_builtin_tae_settings_resolve_relative_paths(tmp_path, monkeypatch):
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    (tmp_path / "encoding.lp").touch()
+    (tmp_path / "bounds.csv").write_text("one.lp,100\n", encoding="utf-8")
+    runsolver = tmp_path / "runsolver"
+    runsolver.touch(mode=0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "instances: instances\n"
+        "run-obj: quality\n"
+        "tae-args:\n"
+        "  encoding: encoding.lp\n"
+        "  mode: clingo\n"
+        "  extra_args: ['--heuristic=domain']\n"
+        "  cost_function: deep\n"
+        "  best_known: bounds.csv\n",
+        encoding="utf-8",
+    )
+
+    args, _ = CMDReader().read_cmd(["--config", str(config_path)])
+
+    assert args.tae_args == {
+        "encoding": str((tmp_path / "encoding.lp").resolve()),
+        "mode": "clingo",
+        "extra_args": ["--heuristic=domain"],
+        "cost_function": "deep",
+        "best_known": str((tmp_path / "bounds.csv").resolve()),
+    }
+
+
+def test_command_reader_rejects_invalid_builtin_tae_settings(tmp_path, monkeypatch):
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    runsolver = tmp_path / "runsolver"
+    runsolver.touch(mode=0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "instances: instances\n"
+        "tae-args:\n"
+        "  extra_args: --heuristic=domain\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(TypeError, match="extra_args must be a list of strings"):
+        CMDReader().read_cmd(["--config", str(config_path)])
+
+
+def test_command_reader_rejects_quality_settings_with_runtime_objective(tmp_path, monkeypatch):
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    runsolver = tmp_path / "runsolver"
+    runsolver.touch(mode=0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+
+    bounds = tmp_path / "bounds.csv"
+    bounds.write_text("one.lp,100\n", encoding="utf-8")
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "instances: instances\n"
+        "run-obj: runtime\n"
+        "tae-args:\n"
+        "  best_known: bounds.csv\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Quality TAE settings require the 'quality' objective"):
+        CMDReader().read_cmd(["--config", str(config_path)])
+
+
+def test_command_reader_accepts_nested_quality_settings(tmp_path, monkeypatch):
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    runsolver = tmp_path / "runsolver"
+    runsolver.touch(mode=0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+
+    bounds = tmp_path / "bounds.csv"
+    bounds.write_text("one.lp,100\n", encoding="utf-8")
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "instances: instances\n"
+        "run-obj: quality\n"
+        "tae:\n"
+        "  quality:\n"
+        "    cost_function: deep\n"
+        "    best_known: bounds.csv\n",
+        encoding="utf-8",
+    )
+
+    args, _ = CMDReader().read_cmd(["--config", str(config_path)])
+
+    assert args.tae_args["quality"]["cost_function"] == "deep"
+    assert args.tae_args["quality"]["best_known"] == str(bounds.resolve())
 
 
 def test_command_reader_rejects_unknown_yaml_setting_and_invalid_type(tmp_path):

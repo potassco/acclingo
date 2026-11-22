@@ -60,7 +60,8 @@ class CMDReader(object):
             "par-factor", "par_factor", "binary", "solver",
             "pcs-file", "parameter-space", "pcs_file", "output-dir", "output_dir",
             "runsolver", "tae-class", "tae_class", "seed", "verbose-level",
-            "verbose", "verbose_level", "tae-args", "tae-options", "tae_args", "tae",
+            "verbose", "verbose_level", "tae-args", "tae-options", "tae_args",
+            "tae", "target-runner", "target_runner",
         }
         unknown = sorted(set(yaml_settings) - general_keys)
         if unknown:
@@ -108,6 +109,33 @@ class CMDReader(object):
             return SUPPRESS
 
         instance_value = yaml_value("instance-dir", "instance-directory", "instance", "instance-list", "instances", "instance_dir")
+        tae_mapping = yaml_settings.get("tae")
+        if tae_mapping is not None and not isinstance(tae_mapping, dict):
+            raise TypeError("Setting 'tae' must be a mapping")
+        tae_mapping = tae_mapping or {}
+
+        tae_class_value = yaml_value("tae-class", "tae")
+        if isinstance(tae_mapping, dict):
+            configured_class = tae_mapping.get("class") or tae_mapping.get("type")
+            tae_class_value = configured_class if configured_class is not None else None
+
+        tae_args_value = yaml_value("tae-args", "tae-options", "tae_args")
+        if isinstance(tae_mapping, dict) and tae_args_value is SUPPRESS:
+            tae_args_value = {
+                key: value
+                for key, value in tae_mapping.items()
+                if key not in {"class", "type", "tae-class", "tae_class"}
+            }
+        elif isinstance(tae_args_value, dict) and isinstance(tae_mapping, dict):
+            tae_args_value = {
+                **{
+                    key: value
+                    for key, value in tae_mapping.items()
+                    if key not in {"class", "type", "tae-class", "tae_class"}
+                },
+                **tae_args_value,
+            }
+
         values: dict[str, Any] = {
             "instance_dir": instance_value if instance_value is not SUPPRESS else SUPPRESS,
             "fn_suffix": yaml_value("fn-suffix", "filename-suffix", "suffix", "fn_suffix") if "fn_suffix" not in supplied else SUPPRESS,
@@ -120,10 +148,10 @@ class CMDReader(object):
             "pcs_file": yaml_value("pcs-file", "parameter-space", "pcs_file") if "pcs_file" not in supplied else SUPPRESS,
             "output_dir": yaml_value("output-dir") if "output_dir" not in supplied else SUPPRESS,
             "runsolver": yaml_value("runsolver") if "runsolver" not in supplied else SUPPRESS,
-            "tae_class": yaml_value("tae-class", "tae") if "tae_class" not in supplied else SUPPRESS,
+            "tae_class": tae_class_value if "tae_class" not in supplied else SUPPRESS,
             "seed": yaml_value("seed") if "seed" not in supplied else SUPPRESS,
             "verbose_level": yaml_value("verbose-level") if "verbose_level" not in supplied else SUPPRESS,
-            "tae_args": yaml_value("tae-args", "tae") if "tae_args" not in supplied else SUPPRESS,
+            "tae_args": tae_args_value if "tae_args" not in supplied else SUPPRESS,
         }
 
         defaults = {
@@ -197,10 +225,15 @@ class CMDReader(object):
             except json.JSONDecodeError as error:
                 raise ValueError("TAE arguments must be a JSON object or YAML mapping") from error
         if isinstance(yaml_settings.get("tae"), dict) and merged["tae_args"] == {}:
-            tae_args = yaml_settings["tae"]
+            tae_args = {
+                key: value
+                for key, value in yaml_settings["tae"].items()
+                if key not in {"class", "type", "tae-class", "tae_class"}
+            }
         if not isinstance(tae_args, dict):
             raise TypeError("TAE arguments must be a mapping")
-        tae_args = self._resolve_tae_paths(tae_args, config_dir if yaml_value("tae-args", "tae") is not SUPPRESS and "tae_args" not in supplied else Path.cwd())
+        tae_args = self._resolve_tae_paths(tae_args, config_dir if tae_args_value is not SUPPRESS and "tae_args" not in supplied else Path.cwd())
+        self._validate_builtin_tae_settings(merged, tae_args)
         merged["tae_args"] = tae_args
 
         merged["verbose_level"] = {"INFO": logging.INFO, "DEBUG": logging.DEBUG}[merged["verbose_level"]]
@@ -261,10 +294,100 @@ class CMDReader(object):
 
     def _resolve_tae_paths(self, options: dict[str, Any], base: Path) -> dict[str, Any]:
         resolved = dict(options)
+        quality = resolved.get("quality")
+        if isinstance(quality, dict):
+            for name, value in quality.items():
+                resolved.setdefault(name, value)
+
         for name in ("encoding", "best_known", "best-known"):
-            if name in resolved and isinstance(resolved[name], str):
+            if name in resolved:
+                if not isinstance(resolved[name], str):
+                    raise TypeError(f"TAE setting '{name}' must be a string path")
                 resolved[name] = str(self._resolve_known_path(resolved[name], base))
+        if "best-known" in resolved:
+            resolved["best_known"] = resolved.pop("best-known")
+        quality = resolved.get("quality")
+        if isinstance(quality, dict):
+            for name in ("encoding", "best_known", "best-known"):
+                if name in quality:
+                    if not isinstance(quality[name], str):
+                        raise TypeError(f"TAE setting '{name}' must be a string path")
+                    quality[name] = str(self._resolve_known_path(quality[name], base))
+            if "best-known" in quality:
+                quality["best_known"] = quality.pop("best-known")
         return resolved
+
+    def _validate_builtin_tae_settings(
+        self, values: dict[str, Any], options: dict[str, Any]
+    ) -> None:
+        tae_class = values["tae_class"]
+        class_name = ""
+        if isinstance(tae_class, str):
+            class_name = Path(tae_class).stem.lower()
+
+        encoding = options.get("encoding")
+        if encoding is not None:
+            if not isinstance(encoding, str):
+                raise TypeError("TAE setting 'encoding' must be a string path")
+            if not Path(encoding).is_file():
+                raise ValueError(f"Encoding file does not exist: {encoding}")
+
+        if "mode" in options:
+            if not isinstance(options["mode"], str):
+                raise TypeError("TAE setting 'mode' must be a string")
+            if options["mode"] not in {"clasp", "clingo"}:
+                raise ValueError("TAE setting 'mode' must be 'clasp' or 'clingo'")
+
+        if "extra_args" in options:
+            extra_args = options["extra_args"]
+            if not isinstance(extra_args, list) or not all(
+                isinstance(argument, str) for argument in extra_args
+            ):
+                raise TypeError("extra_args must be a list of strings")
+
+        cost_function = options.get("cost_function", options.get("cost-function"))
+        if cost_function is not None and cost_function not in {"diverse", "deep"}:
+            raise ValueError("cost_function must be either 'diverse' or 'deep'")
+        if "cost-function" in options:
+            options["cost_function"] = options.pop("cost-function")
+
+        best_known = options.get("best_known")
+        if "quality" in options and isinstance(options["quality"], dict):
+            quality = options["quality"]
+            cost_function = quality.get("cost_function", cost_function)
+            best_known = quality.get("best_known", quality.get("best-known", best_known))
+
+        is_asprin = class_name == "asprin_tae" or "asprin" in class_name
+        is_quality = class_name in {"clasp_opt_tae", "quality"} or values["run_obj"] == "quality"
+        is_builtin = not tae_class or class_name in {
+            "clasp", "clasp_tae", "runtime", "clasp_opt_tae", "quality",
+            "asprin", "asprin_tae",
+        } or "clasp_tae.py" in class_name or "clasp_opt_tae.py" in class_name or "asprin_tae.py" in class_name
+        if is_builtin:
+            allowed = {
+                "encoding", "mode", "extra_args", "cost_function", "cost-function",
+                "best_known", "best-known", "quality",
+            }
+            unknown = sorted(set(options) - allowed)
+            if unknown:
+                raise ValueError("Unknown built-in TAE setting(s): " + ", ".join(unknown))
+
+        if is_asprin and values["run_obj"] != "runtime":
+            raise ValueError("AsprinTAE only supports the 'runtime' objective")
+        if class_name in {"clasp_tae", "clingo", "runtime"} and values["run_obj"] != "runtime":
+            raise ValueError("ClaspTAE only supports the 'runtime' objective")
+        if class_name in {"clasp_opt_tae", "quality"} and values["run_obj"] != "quality":
+            raise ValueError("ClaspOptTAE only supports the 'quality' objective")
+
+        if is_quality:
+            if best_known is None:
+                raise ValueError("ClaspOptTAE requires a 'best_known' CSV path")
+            if not isinstance(best_known, str):
+                raise TypeError("TAE setting 'best_known' must be a string path")
+            if not Path(best_known).is_file():
+                raise ValueError(f"Best-known quality bounds file does not exist: {best_known}")
+        elif cost_function is not None or best_known is not None:
+            raise ValueError("Quality TAE settings require the 'quality' objective")
 
     def _find_files(self, dir_: str | Path, suffix_: str) -> list[str]:
         """Resolve a directory or instance-list file to instance paths."""
