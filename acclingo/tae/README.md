@@ -31,20 +31,21 @@ To get the actual cost, we sum up those 2 values. If there was no solution found
 cost = runtime_cost + quality_cost
 ```
 
-You can decide which formula to use by providing the key "cost_function" and a value of either "diverse" or "deep" to the ```--tae-args``` option. The default function is "diverse".
+You can choose the formula in YAML with `cost_function`: `diverse` or `deep`. The default function is `diverse`.
 
-```
---tae-args "{\"cost_function\": \"diverse\"}"
+```yaml
+tae-args:
+  cost_function: diverse
 ```
 
 # Custom target plugins
 
-`--tae_class` accepts a Python file without requiring SMAC inheritance. A plugin must export exactly one of these names:
+`--tae-class` accepts a Python file without requiring SMAC inheritance. A plugin must export exactly one of these names:
 
 - `target_function(config, instance, cutoff, seed, shared_settings, plugin_options)`: called once per trial. Shared run settings and arbitrary YAML/CLI TAE options are kept in separate arguments.
 - `create_runner(scenario, shared_settings, plugin_options)`: return an instance of SMAC's `AbstractRunner` for custom scheduling or execution behavior.
 
-Both styles receive `PluginSharedSettings` as `shared_settings`: `target_binary`, `runsolver_binary`, `memlimit`, `run_objective`, and `par_factor`. The plugin can also use the compatibility properties `ta_bin`, `runsolver_bin`, and `run_obj`. `plugin_options` contains only the values supplied through `tae_args` or `--tae-args`; keys are not rewritten or merged with shared settings.
+Both styles receive `PluginSharedSettings` as `shared_settings`: `target_binary`, `runsolver_binary`, `memlimit`, `run_objective`, and `par_factor`. `plugin_options` contains only the values supplied through YAML `tae-args`; keys are not rewritten or merged with shared settings.
 
 Plugins may export `validate_options(shared_settings, plugin_options)`. It runs while loading the plugin, before optimization starts. Reusable helpers include `require_mapping`, `require_string`, `normalize_choice`, `normalize_float`, and `normalize_int`.
 

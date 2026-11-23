@@ -22,10 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install external solver prerequisites
+      - name: Install Python venv and external solver prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y clingo runsolver
+          sudo apt-get install -y python3-venv clingo runsolver
           clingo --version
           runsolver -h >/dev/null
 

@@ -75,8 +75,18 @@ The removed `binaries/wrapper.py` was an ACLib-style standalone adapter. It tran
 # Simple Example
 This simple example assumes that you have clingo installed. In this example we optimize the solving time for the instances inside the test-domain directory. We give it a 10 second cutoff per instance and configuration pair and a total wall time of 180 seconds. Run the following command while in the main acclingo folder:
 
+```sh
+acclingo --instance-dir test-domain/instances --cutoff 10 --ac-budget 180
 ```
-python scripts/acclingo --instance_dir test-domain/instances --cutoff 10 --ac_budget 180 --tae_args "{\"encoding\": \"test-domain/blocks-encoding.lp\"}"
+
+A built-in TAE encoding can be set in YAML:
+
+```yaml
+instance-dir: test-domain/instances
+cutoff: 10
+ac-budget: 180
+tae-args:
+  encoding: test-domain/blocks-encoding.lp
 ```
 
 When acclingo finishes running it will print out the best configuration it found. Keep in mind that this configuration might still be the base configuration given by the pcs file.
@@ -86,19 +96,26 @@ When acclingo finishes running it will print out the best configuration it found
 We provide the following example enabling algorithm configuration for instances with optimization statements.
 Instead of runtime, we optimize a cost function taking into account runtime and quality of solution relative to a best known bound.
 
-```
-python scripts/acclingo --instance_dir <directory> --fn_suffix ".gz" --binary <solver>
---run_obj quality --cutoff <timeout> --ac_budget <timeout>
---tae_class acclingo/tae/clasp_opt_tae.py --tae_args "{\"best_known\": \"<csv file>\"}"  
+```yaml
+instance-dir: <directory>
+fn-suffix: .gz
+binary: <solver>
+run-obj: quality
+cutoff: <timeout>
+ac-budget: <timeout>
+tae-class: acclingo/tae/clasp_opt_tae.py
+tae-args:
+  best_known: <csv file>
 ```
 
-- `--fn_suffix ".gz"`: Only instances with extension .gz are considered in the instance directory
-- `--binary <solver>`: Provide a custom binary of the solver that gets called from the target algorithm execution class (TAE)
-- `--run_obj quality`: Instead of runtime optimize a cost function
+- `--fn-suffix ".gz"`: Only instances with extension `.gz` are considered in the instance directory
+- `--binary <solver>`: Provide a custom binary of the solver that gets called by the target algorithm execution class (TAE)
+- `--run-obj quality`: Instead of runtime optimize a cost function
 - `--cutoff <timeout>`: Timeout for individual algorithm runs
-- `--ac_budget <timeout>`: Timeout for acclingo
-- `--tae_class acclingo/tae/clasp_opt_tae.py`: TAE that expects `<solver>` to be a `clingo` binary and grounded instances to include `#minimize` statements. If no solution was found or the resulting cost is bigger then the ParN score, the ParN score is returned as costs. Per default 10*cutoff. Otherwise the cost is runtime times percental difference of achieved quality to best known bound.
-- `--tae_args "{\"best_known\": \"<csv file>\"}"`: String in json format that passes auxiliary arguments to the TAE. The TAE expects the csv file to have instance names without extension in the first column and integers representing the best known bound in the second.
+- `--ac-budget <timeout>`: Timeout for ACClingo
+- `--tae-class acclingo/tae/clasp_opt_tae.py`: TAE that expects `<solver>` to be a `clingo` binary and grounded instances to include `#minimize` statements. If no solution was found or the resulting cost is bigger than the ParN score, the ParN score is returned as the cost. Otherwise the cost is runtime times the percentage difference between the achieved quality and the best known bound.
+
+The YAML `tae-args.best_known` file should have instance names without extensions in the first column and integers representing the best known bound in the second.
 
 # Built-in TAE configuration
 
