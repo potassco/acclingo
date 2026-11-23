@@ -1,4 +1,6 @@
+import logging
 import os
+from pathlib import Path
 
 import pytest
 from ConfigSpace import Configuration, ConfigurationSpace, UniformIntegerHyperparameter
@@ -6,8 +8,13 @@ from smac import AlgorithmConfigurationFacade, Scenario
 from smac.runhistory.enumerations import StatusType
 
 from acclingo.io.cmd_reader import CMDReader, RunConfiguration
-from acclingo.smac_support import build_scenario
+from acclingo.tae.clasp_opt_tae import ClaspOptTAE
 from acclingo.tae.clasp_tae import ClaspTAE
+from acclingo.tae.plugins import load_target_runner
+
+TAE_DIRECTORY = Path(__file__).resolve().parent / "tae"
+RUNTIME_TAE = TAE_DIRECTORY / "clasp_tae.py"
+QUALITY_TAE = TAE_DIRECTORY / "clasp_opt_tae.py"
 
 
 @pytest.fixture(autouse=True)
@@ -18,42 +25,260 @@ def fake_external_executables(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
 
 
-def test_command_reader_applies_yaml_and_cli_precedence(tmp_path):
+def test_command_reader_applies_yaml_and_defaults(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     instance_directory = tmp_path / "instances"
     instance_directory.mkdir()
     (instance_directory / "one.lp").touch()
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        "instance-dir: instances\ncutoff: 12\nac-budget: 99\n",
+        "instance-dir: instances\ncutoff: 12\nac-budget: 99\n"
+        f"tae:\n  class: {RUNTIME_TAE}\n",
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(
-        ["--config", str(config_path), "--cutoff", "7"]
-    )
+    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
 
     assert isinstance(args, RunConfiguration)
-    assert args.cutoff == 7
+    assert args.cutoff == 12
     assert args.ac_budget == 99
     assert args.memlimit == 2048
+    assert args.fn_suffix == ".*"
+    assert args.par_factor == 10
+    assert args.binary == "clingo"
+    assert args.pcs_file is None
+    assert args.output_dir == tmp_path / "smac_output"
+    assert args.runsolver == "runsolver"
+    assert args.tae_class == str(RUNTIME_TAE)
+    assert args.tae_args == {}
+    assert args.seed == 12345
+    assert args.verbose_level == logging.INFO
     assert instances == [str(instance_directory / "one.lp")]
 
 
-def test_custom_plugin_tae_values_pass_through_unchanged(tmp_path):
+def test_command_reader_uses_yaml_instance_and_tae(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    yaml_instances = tmp_path / "yaml-instances"
+    yaml_instances.mkdir()
+    (yaml_instances / "one.lp").touch()
+    config_directory = tmp_path / "config"
+    config_directory.mkdir()
+    config_path = config_directory / "run.yaml"
+    config_path.write_text(
+        "instance-dir: yaml-instances\ntae:\n  class: custom.py\n  mode: clasp\n",
+        encoding="utf-8",
+    )
+
+    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+
+    assert args.instance_dir == yaml_instances
+    assert instances == [str(yaml_instances / "one.lp")]
+    assert args.tae_class == str(tmp_path / "custom.py")
+    assert args.tae_args == {"mode": "clasp"}
+
+
+def test_custom_runner_with_builtin_filename_keeps_options_unchanged(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "instance-dir: [instance.lp]\ntae:\n  class: clasp_tae.py\n"
+        "  encoding: relative/plugin.lp\n",
+        encoding="utf-8",
+    )
+
+    args, _ = CMDReader().read_cmd(["--config", str(config_path)])
+
+    assert args.tae_class == str(tmp_path / "clasp_tae.py")
+    assert args.tae_args == {"encoding": "relative/plugin.lp"}
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--instance-dir",
+        "--fn-suffix",
+        "--cutoff",
+        "--memlimit",
+        "--ac-budget",
+        "--objective",
+        "--par-factor",
+        "--binary",
+        "--pcs-file",
+        "--output-dir",
+        "--runsolver",
+        "--tae-class",
+        "--seed",
+        "--verbose-level",
+        "--tae-args",
+    ],
+)
+def test_command_reader_rejects_removed_options(tmp_path, option, capsys):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text("instance-dir: instances\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exit_info:
+        CMDReader().read_cmd(["--config", str(config_path), option, "value"])
+
+    assert exit_info.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
+
+
+def test_command_reader_requires_config(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        CMDReader().read_cmd([])
+
+    assert exit_info.value.code == 2
+    assert "--config" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("tae_yaml", "error_type", "message"),
+    [
+        ("", ValueError, "Missing required setting: tae"),
+        ("tae: null\n", ValueError, "Missing required setting: tae"),
+        ("tae: []\n", TypeError, "Setting 'tae' must be a mapping"),
+        ("tae: {}\n", ValueError, "Missing required setting: tae.class"),
+        ("tae:\n  class: null\n", ValueError, "Missing required setting: tae.class"),
+        ("tae:\n  class: ''\n", ValueError, "must not be empty"),
+        ("tae:\n  class: '  '\n", ValueError, "must not be empty"),
+        ("tae:\n  class: 123\n", TypeError, "must be a string"),
+    ],
+)
+def test_command_reader_requires_tae_class(tmp_path, tae_yaml, error_type, message):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text("instance-dir: [instance.lp]\n" + tae_yaml, encoding="utf-8")
+
+    with pytest.raises(error_type, match=message):
+        CMDReader().read_cmd(["--config", str(config_path)])
+
+
+def test_command_reader_allows_class_without_tae_arguments(tmp_path):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"instance-dir: [instance.lp]\ntae:\n  class: {RUNTIME_TAE}\n",
+        encoding="utf-8",
+    )
+
+    args, _ = CMDReader().read_cmd(["--config", str(config_path)])
+
+    assert args.tae_class == str(RUNTIME_TAE)
+    assert args.tae_args == {}
+
+
+@pytest.mark.parametrize(
+    ("contents", "error_type", "message"),
+    [
+        ("", TypeError, "YAML mapping"),
+        ("# comment\n", TypeError, "YAML mapping"),
+        ("null\n", TypeError, "YAML mapping"),
+        ("{}\n", ValueError, "Missing required setting: instance-dir"),
+        ("cutoff: 5\n", ValueError, "Missing required setting: instance-dir"),
+        ("- instance.lp\n", TypeError, "YAML mapping"),
+        ("instance-dir: [\n", ValueError, "Invalid YAML"),
+    ],
+)
+def test_command_reader_rejects_invalid_config(tmp_path, contents, error_type, message):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(contents, encoding="utf-8")
+    with pytest.raises(error_type, match=message):
+        CMDReader().read_cmd(["--config", str(config_path)])
+
+
+def test_command_reader_rejects_missing_config_file(tmp_path):
+    with pytest.raises(ValueError, match="Configuration file does not exist"):
+        CMDReader().read_cmd(["--config", str(tmp_path / "missing.yaml")])
+
+
+def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    config_directory = tmp_path / "config"
+    config_directory.mkdir()
+    config_path = config_directory / "run.yaml"
+    config_path.write_text(
+        "instance-dir: instances\n"
+        "fn-suffix: .lp\n"
+        "cutoff: 12\n"
+        "memlimit: 512\n"
+        "ac-budget: 99\n"
+        "par-factor: 3\n"
+        "binary: clingo\n"
+        "pcs-file: params.pcs\n"
+        "output-dir: results\n"
+        "runsolver: runsolver\n"
+        "seed: 42\n"
+        "verbose-level: DEBUG\n"
+        f"tae:\n  class: {QUALITY_TAE}\n",
+        encoding="utf-8",
+    )
+
+    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+
+    assert instances == [str(instance_directory / "one.lp")]
+    assert (args.fn_suffix, args.cutoff, args.memlimit) == (".lp", 12, 512)
+    assert (args.ac_budget, args.par_factor) == (99, 3)
+    assert (args.binary, args.runsolver, args.seed) == ("clingo", "runsolver", 42)
+    assert args.pcs_file == tmp_path / "params.pcs"
+    assert args.output_dir == tmp_path / "results"
+    assert args.verbose_level == logging.DEBUG
+
+
+def test_command_reader_resolves_yaml_paths_from_cwd(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    config_directory = tmp_path / "config"
+    config_directory.mkdir()
+    config_path = config_directory / "run.yaml"
+    config_path.write_text(
+        "instance-dir: [instances/one.lp]\n"
+        "pcs-file: params.pcs\n"
+        "output-dir: results\n"
+        "binary: ./clingo\n"
+        "runsolver: ./runsolver\n"
+        "tae:\n"
+        "  class: custom_plugin.py\n",
+        encoding="utf-8",
+    )
+
+    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+
+    assert instances == [str(tmp_path / "instances" / "one.lp")]
+    assert args.pcs_file == tmp_path / "params.pcs"
+    assert args.output_dir == tmp_path / "results"
+    assert args.binary == str(tmp_path / "clingo")
+    assert args.runsolver == str(tmp_path / "runsolver")
+    assert args.tae_class == str(tmp_path / "custom_plugin.py")
+
+
+def test_custom_plugin_tae_values_pass_through_unchanged(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     instance = tmp_path / "fixture.lp"
     instance.touch()
     plugin = tmp_path / "custom_plugin.py"
-    plugin.write_text("def target_function(): pass\n", encoding="utf-8")
+    plugin.write_text(
+        "def target_function(config, instance, cutoff, seed, shared_settings, plugin_options):\n"
+        "    assert plugin_options['type'] == 'custom-type'\n"
+        "    assert plugin_options['tae-class'] == 'custom-class'\n"
+        "    assert plugin_options['tae_class'] == 'custom_class'\n"
+        "    return 1.0\n",
+        encoding="utf-8",
+    )
     runsolver = tmp_path / "runsolver"
     runsolver.touch(mode=0o755)
     config = tmp_path / "run.yaml"
     config.write_text(
         "instance-dir: .\n"
         f"runsolver: {runsolver}\n"
-        "tae-class: custom_plugin.py\n"
         "tae:\n"
+        "  class: custom_plugin.py\n"
         "  encoding: relative/plugin.lp\n"
-        "  ta_bin: plugin-solver\n",
+        "  ta_bin: plugin-solver\n"
+        "  type: custom-type\n"
+        "  tae-class: custom-class\n"
+        "  tae_class: custom_class\n",
         encoding="utf-8",
     )
 
@@ -62,8 +287,19 @@ def test_custom_plugin_tae_values_pass_through_unchanged(tmp_path):
     assert args.tae_args == {
         "encoding": "relative/plugin.lp",
         "ta_bin": "plugin-solver",
+        "type": "custom-type",
+        "tae-class": "custom-class",
+        "tae_class": "custom_class",
     }
     assert str(instance.resolve()) in instances
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(parameter_space, instances=instances)
+    assert args.tae_class is not None
+    runner = load_target_runner(args.tae_class, scenario, args.tae_args)
+    assert (
+        runner.run(parameter_space.get_default_configuration(), instances[0])[1] == 1.0
+    )
 
 
 def test_command_reader_rejects_unknown_and_abbreviated_options(tmp_path):
@@ -76,10 +312,144 @@ def test_command_reader_rejects_unknown_and_abbreviated_options(tmp_path):
     with pytest.raises(SystemExit):
         CMDReader().read_cmd(["--unknown", "value"])
 
+    for alias, value in (
+        ("-c", "run.yaml"),
+        ("-i", str(instance_directory)),
+        ("--instance-directory", str(instance_directory)),
+        ("--instance", str(instance_directory)),
+        ("--instance-list", str(instance_directory)),
+        ("--instances", str(instance_directory)),
+        ("-s", ".lp"),
+        ("--filename-suffix", ".lp"),
+        ("--suffix", ".lp"),
+        ("-m", "10"),
+        ("--memory-limit", "10"),
+        ("-b", "10"),
+        ("--wall-clock-limit", "10"),
+        ("--wallclock-limit", "10"),
+        ("-o", "runtime"),
+        ("--run-obj", "runtime"),
+        ("--run-objective", "runtime"),
+        ("--solver", "clingo"),
+        ("-p", "params.pcs"),
+        ("--parameter-space", "params.pcs"),
+        ("-O", "output"),
+        ("-r", "runsolver"),
+        ("--tae", "runtime"),
+        ("--verbose", "INFO"),
+        ("--tae-options", "{}"),
+    ):
+        with pytest.raises(SystemExit):
+            CMDReader().read_cmd([alias, value])
 
-def test_command_reader_structured_builtin_tae_settings_resolve_relative_paths(
-    tmp_path, monkeypatch
+
+@pytest.mark.parametrize(
+    "legacy_setting",
+    [
+        "instances",
+        "instance-directory",
+        "instance-list",
+        "instance_dir",
+        "filename-suffix",
+        "suffix",
+        "fn_suffix",
+        "memory-limit",
+        "wall-clock-limit",
+        "wallclock-limit",
+        "ac_budget",
+        "run-obj",
+        "run-objective",
+        "objective",
+        "run_obj",
+        "par_factor",
+        "solver",
+        "parameter-space",
+        "pcs_file",
+        "output_dir",
+        "tae-class",
+        "tae_class",
+        "tae-args",
+        "tae-options",
+        "tae_args",
+        "verbose",
+        "verbose_level",
+        "target-runner",
+        "target_runner",
+    ],
+)
+def test_command_reader_rejects_legacy_yaml_names(tmp_path, legacy_setting):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"instance-dir: instances\n{legacy_setting}: ignored\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Unknown general setting"):
+        CMDReader().read_cmd(["--config", str(config_path)])
+
+
+@pytest.mark.parametrize(
+    "legacy_setting",
+    ["type", "tae-class", "tae_class", "cost-function", "best-known", "quality"],
+)
+def test_builtin_runner_rejects_unknown_tae_yaml_names(
+    tmp_path, monkeypatch, legacy_setting
 ):
+    monkeypatch.chdir(tmp_path)
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"instance-dir: instances\ntae:\n  class: {RUNTIME_TAE}\n  {legacy_setting}: ignored\n",
+        encoding="utf-8",
+    )
+
+    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    assert args.tae_args == {legacy_setting: "ignored"}
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(parameter_space, instances=instances)
+
+    with pytest.raises(ValueError, match=r"Unknown.*TAE setting"):
+        ClaspTAE(
+            scenario, ta_bin="clingo", runsolver_bin="runsolver", misc=args.tae_args
+        )
+
+
+@pytest.mark.parametrize("prefix", ["", "~/"])
+def test_quality_runner_resolves_paths_at_initialization(tmp_path, monkeypatch, prefix):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    encoding_path = tmp_path / "encoding.lp"
+    encoding_path.touch()
+    (tmp_path / "bounds.csv").write_text("one,100\n", encoding="utf-8")
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(parameter_space, instances=["one.lp"])
+
+    runner = ClaspOptTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        misc={"encoding": prefix + "encoding.lp", "best_known": prefix + "bounds.csv"},
+    )
+
+    assert runner.encoding == str(encoding_path.resolve())
+    assert runner.best_known == {"one": 100.0}
+    other_directory = tmp_path / "other"
+    other_directory.mkdir()
+    monkeypatch.chdir(other_directory)
+    command, _, _, _ = runner.build_cmd(
+        {}, "one.lp", seed=1, cutoff=1, temp_dir=tmp_path
+    )
+    assert str(encoding_path.resolve()) in command
+
+
+@pytest.mark.parametrize("prefix", ["", "~/"])
+def test_command_reader_preserves_tae_settings(tmp_path, monkeypatch, prefix):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
     instance_directory = tmp_path / "instances"
     instance_directory.mkdir()
     (instance_directory / "one.lp").touch()
@@ -89,14 +459,114 @@ def test_command_reader_structured_builtin_tae_settings_resolve_relative_paths(
     runsolver.touch(mode=0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
 
-    config_path = tmp_path / "run.yaml"
+    config_directory = tmp_path / "config"
+    config_directory.mkdir()
+    config_path = config_directory / "run.yaml"
     config_path.write_text(
-        "instances: instances\n"
-        "run-obj: quality\n"
-        "tae-args:\n"
-        "  encoding: encoding.lp\n"
+        "instance-dir: instances\n"
+        "tae:\n"
+        f"  class: {QUALITY_TAE}\n"
+        f"  encoding: {prefix}encoding.lp\n"
         "  mode: clingo\n"
         "  extra_args: ['--heuristic=domain']\n"
+        "  cost_function: deep\n"
+        f"  best_known: {prefix}bounds.csv\n",
+        encoding="utf-8",
+    )
+
+    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+
+    assert args.tae_args == {
+        "encoding": prefix + "encoding.lp",
+        "mode": "clingo",
+        "extra_args": ["--heuristic=domain"],
+        "cost_function": "deep",
+        "best_known": prefix + "bounds.csv",
+    }
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(parameter_space, instances=instances)
+    runner = ClaspOptTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        misc=args.tae_args,
+    )
+    assert runner.encoding == str((tmp_path / "encoding.lp").resolve())
+    assert runner.best_known == {"one.lp": 100.0}
+    assert args.tae_args["encoding"] == prefix + "encoding.lp"
+    assert args.tae_args["best_known"] == prefix + "bounds.csv"
+
+
+def test_builtin_runner_rejects_invalid_tae_settings(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    runsolver = tmp_path / "runsolver"
+    runsolver.touch(mode=0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"instance-dir: instances\ntae:\n  class: {RUNTIME_TAE}\n  extra_args: --heuristic=domain\n",
+        encoding="utf-8",
+    )
+
+    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(parameter_space, instances=instances)
+    with pytest.raises(ValueError, match="extra_args must be a list of strings"):
+        ClaspTAE(
+            scenario, ta_bin="clingo", runsolver_bin="runsolver", misc=args.tae_args
+        )
+
+
+def test_runtime_runner_rejects_quality_settings(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    runsolver = tmp_path / "runsolver"
+    runsolver.touch(mode=0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+
+    bounds = tmp_path / "bounds.csv"
+    bounds.write_text("one.lp,100\n", encoding="utf-8")
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "instance-dir: instances\ntae:\n"
+        f"  class: {RUNTIME_TAE}\n  best_known: bounds.csv\n",
+        encoding="utf-8",
+    )
+
+    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(parameter_space, instances=instances)
+    with pytest.raises(ValueError, match=r"Unknown TAE setting.*best_known"):
+        ClaspTAE(
+            scenario, ta_bin="clingo", runsolver_bin="runsolver", misc=args.tae_args
+        )
+
+
+def test_command_reader_accepts_tae_quality_options(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    runsolver = tmp_path / "runsolver"
+    runsolver.touch(mode=0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+
+    bounds = tmp_path / "bounds.csv"
+    bounds.write_text("one.lp,100\n", encoding="utf-8")
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "instance-dir: instances\n"
+        "tae:\n"
+        f"  class: {QUALITY_TAE}\n"
         "  cost_function: deep\n"
         "  best_known: bounds.csv\n",
         encoding="utf-8",
@@ -104,82 +574,8 @@ def test_command_reader_structured_builtin_tae_settings_resolve_relative_paths(
 
     args, _ = CMDReader().read_cmd(["--config", str(config_path)])
 
-    assert args.tae_args == {
-        "encoding": str((tmp_path / "encoding.lp").resolve()),
-        "mode": "clingo",
-        "extra_args": ["--heuristic=domain"],
-        "cost_function": "deep",
-        "best_known": str((tmp_path / "bounds.csv").resolve()),
-    }
-
-
-def test_command_reader_rejects_invalid_builtin_tae_settings(tmp_path, monkeypatch):
-    instance_directory = tmp_path / "instances"
-    instance_directory.mkdir()
-    (instance_directory / "one.lp").touch()
-    runsolver = tmp_path / "runsolver"
-    runsolver.touch(mode=0o755)
-    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
-
-    config_path = tmp_path / "run.yaml"
-    config_path.write_text(
-        "instances: instances\ntae-args:\n  extra_args: --heuristic=domain\n",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(TypeError, match="extra_args must be a list of strings"):
-        CMDReader().read_cmd(["--config", str(config_path)])
-
-
-def test_command_reader_rejects_quality_settings_with_runtime_objective(
-    tmp_path, monkeypatch
-):
-    instance_directory = tmp_path / "instances"
-    instance_directory.mkdir()
-    (instance_directory / "one.lp").touch()
-    runsolver = tmp_path / "runsolver"
-    runsolver.touch(mode=0o755)
-    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
-
-    bounds = tmp_path / "bounds.csv"
-    bounds.write_text("one.lp,100\n", encoding="utf-8")
-    config_path = tmp_path / "run.yaml"
-    config_path.write_text(
-        "instances: instances\nrun-obj: runtime\ntae-args:\n  best_known: bounds.csv\n",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(
-        ValueError, match="Quality TAE settings require the 'quality' objective"
-    ):
-        CMDReader().read_cmd(["--config", str(config_path)])
-
-
-def test_command_reader_accepts_nested_quality_settings(tmp_path, monkeypatch):
-    instance_directory = tmp_path / "instances"
-    instance_directory.mkdir()
-    (instance_directory / "one.lp").touch()
-    runsolver = tmp_path / "runsolver"
-    runsolver.touch(mode=0o755)
-    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
-
-    bounds = tmp_path / "bounds.csv"
-    bounds.write_text("one.lp,100\n", encoding="utf-8")
-    config_path = tmp_path / "run.yaml"
-    config_path.write_text(
-        "instances: instances\n"
-        "run-obj: quality\n"
-        "tae:\n"
-        "  quality:\n"
-        "    cost_function: deep\n"
-        "    best_known: bounds.csv\n",
-        encoding="utf-8",
-    )
-
-    args, _ = CMDReader().read_cmd(["--config", str(config_path)])
-
-    assert args.tae_args["quality"]["cost_function"] == "deep"
-    assert args.tae_args["quality"]["best_known"] == str(bounds.resolve())
+    assert args.tae_args["cost_function"] == "deep"
+    assert args.tae_args["best_known"] == "bounds.csv"
 
 
 def test_command_reader_rejects_unknown_yaml_setting_and_invalid_type(tmp_path):
@@ -189,54 +585,39 @@ def test_command_reader_rejects_unknown_yaml_setting_and_invalid_type(tmp_path):
 
     unknown_config = tmp_path / "unknown.yaml"
     unknown_config.write_text(
-        "instances: instances\nmispelled-cutoff: 1\n", encoding="utf-8"
+        "instance-dir: instances\nmispelled-cutoff: 1\n", encoding="utf-8"
     )
     with pytest.raises(ValueError, match="Unknown general setting"):
         CMDReader().read_cmd(["--config", str(unknown_config)])
 
     invalid_config = tmp_path / "invalid.yaml"
-    invalid_config.write_text("instances: instances\ncutoff: lots\n", encoding="utf-8")
+    invalid_config.write_text(
+        f"instance-dir: instances\ncutoff: lots\ntae:\n  class: {RUNTIME_TAE}\n",
+        encoding="utf-8",
+    )
     with pytest.raises(TypeError, match="cutoff"):
         CMDReader().read_cmd(["--config", str(invalid_config)])
 
 
-def test_command_reader_resolves_instance_list_entries_relative_to_list(tmp_path):
+def test_command_reader_resolves_instance_list_entries_relative_to_cwd(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
     instance_directory = tmp_path / "lists"
     instance_directory.mkdir()
-    instance_path = instance_directory / "nested.lp"
+    instance_path = tmp_path / "nested.lp"
     instance_path.touch()
     list_path = instance_directory / "instances.txt"
     list_path.write_text("nested.lp\n", encoding="utf-8")
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"instance-dir: {list_path}\ntae:\n  class: {RUNTIME_TAE}\n", encoding="utf-8"
+    )
 
-    args, instances = CMDReader().read_cmd(["--instance-dir", str(list_path)])
+    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
 
     assert args.instance_dir == list_path.resolve()
     assert instances == [str(instance_path.resolve())]
-
-
-def test_build_scenario_maps_modern_smac_settings(tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    output_directory = tmp_path / "smac-output"
-    instances = ["instance-1.lp", "instance-2.lp"]
-
-    scenario = build_scenario(
-        parameter_space,
-        instances,
-        objective="quality",
-        seed=17,
-        wallclock_limit=91,
-        runtime_cutoff=13,
-        output_directory=output_directory,
-    )
-
-    assert scenario.configspace is parameter_space
-    assert scenario.instances == instances
-    assert scenario.objectives == "quality"
-    assert scenario.seed == 17
-    assert scenario.walltime_limit == 91
-    assert scenario.runtime_cutoff == 13
-    assert scenario.output_directory == output_directory
 
 
 def test_algorithm_configuration_facade_returns_incumbent(tmp_path):
@@ -276,19 +657,18 @@ def test_command_reader_returns_flat_instances_and_modern_scenario_inputs(
     instance_directory.mkdir()
     instance_path = instance_directory / "one.lp"
     instance_path.touch()
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"instance-dir: {instance_directory}\n"
+        "ac-budget: 42\n"
+        "cutoff: 7\n"
+        f"output-dir: {tmp_path / 'smac-output'}\n"
+        f"tae:\n  class: {RUNTIME_TAE}\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(
         "sys.argv",
-        [
-            "acclingo",
-            "--instance-dir",
-            str(instance_directory),
-            "--ac-budget",
-            "42",
-            "--cutoff",
-            "7",
-            "--output-dir",
-            str(tmp_path / "smac-output"),
-        ],
+        ["acclingo", "--config", str(config_path)],
     )
 
     args, instances = CMDReader().read_cmd()

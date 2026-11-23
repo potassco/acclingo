@@ -9,11 +9,6 @@ from acclingo.tae.clasp_tae import ClaspTAE
 class AsprinTAE(ClaspTAE):
     """Clingo target runner that requires an optimal or final asprin result."""
 
-    def handle_misc_args(self, misc: dict[str, Any]) -> None:
-        """Reject quality objective settings unsupported by AsprinTAE."""
-        if self.run_obj != "runtime":
-            raise ValueError("AsprinTAE only supports the 'runtime' objective")
-
     def evaluate_result(
         self,
         solver_output: str,
@@ -48,7 +43,10 @@ def create_runner(scenario: Scenario, options: dict[str, Any]) -> AsprinTAE:
         ta_bin=options["ta_bin"],
         runsolver_bin=options["runsolver_bin"],
         memlimit=options["memlimit"],
-        run_obj=options["run_obj"],
         par_factor=options["par_factor"],
-        misc=options,
+        misc={
+            key: value
+            for key, value in options.items()
+            if key not in {"ta_bin", "runsolver_bin", "memlimit", "par_factor"}
+        },
     )

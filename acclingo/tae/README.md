@@ -31,46 +31,26 @@ To get the actual cost, we sum up those 2 values. If there was no solution found
 cost = runtime_cost + quality_cost
 ```
 
-You can choose the formula in YAML with `cost_function`: `diverse` or `deep`. The default function is `diverse`.
+You can choose the formula in the nested `tae` mapping with `cost_function`: `diverse` or `deep`. The default function is `diverse`.
 
 ```yaml
-tae-args:
+tae:
+  class: acclingo/tae/clasp_opt_tae.py
   cost_function: diverse
 ```
 
-# Custom target plugins
+# Custom target runners
 
-`--tae-class` accepts a Python file without requiring SMAC inheritance. A plugin must export exactly one of these names:
+Set `tae.class` to a Python file containing exactly one top-level class, which must subclass SMAC's `AbstractRunner`. Imported classes and helper functions are allowed; other class definitions, including nested classes, are not. Relative file paths are resolved from the current working directory.
 
-- `target_function(config, instance, cutoff, seed, shared_settings, plugin_options)`: called once per trial. Shared run settings and arbitrary YAML/CLI TAE options are kept in separate arguments.
-- `create_runner(scenario, shared_settings, plugin_options)`: return an instance of SMAC's `AbstractRunner` for custom scheduling or execution behavior.
+The class is instantiated with `scenario` and the keyword arguments `ta_bin`, `runsolver_bin`, `memlimit`, `par_factor`, and `misc`. `misc` contains the other values from the YAML `tae` mapping unchanged. Each runner is responsible for interpreting its options; the shipped runners resolve `encoding` and `best_known` paths from the working directory and expand `~` when initialized. A runner may inherit the constructor and SMAC integration from `ClaspTAE`, or implement the runner interface and constructor itself. See `template_tae.py` for a starting point.
 
-Both styles receive `PluginSharedSettings` as `shared_settings`: `target_binary`, `runsolver_binary`, `memlimit`, `run_objective`, and `par_factor`. `plugin_options` contains only the values supplied through YAML `tae-args`; keys are not rewritten or merged with shared settings.
-
-Plugins may export `validate_options(shared_settings, plugin_options)`. It runs while loading the plugin, before optimization starts. Reusable helpers include `require_mapping`, `require_string`, `normalize_choice`, `normalize_float`, and `normalize_int`.
-
-Statuses in tuple results may be SMAC `StatusType` values or their names, such as `"SUCCESS"` and `"TIMEOUT"`. A scalar cost is treated as a successful result with zero reported runtime. Missing exports, incompatible signatures, invalid result values, and non-runner factory results raise actionable errors.
-
-Example target-function plugin:
+For example, a file with a single custom class can inherit the runtime runner:
 
 ```python
-from acclingo.tae.plugins import normalize_choice, normalize_float, require_mapping
+from acclingo.tae.clasp_tae import ClaspTAE
 
 
-def validate_options(shared_settings, plugin_options):
-    require_mapping(plugin_options)
-    normalize_choice(
-        plugin_options.get("mode", "fast"), {"fast": "fast", "slow": "slow"}
-    )
-
-
-def target_function(config, instance, cutoff, seed, shared_settings, plugin_options):
-    mode = normalize_choice(plugin_options["mode"], {"fast": "fast", "slow": "slow"})
-    cost = normalize_float(plugin_options.get("cost", 1.0))
-    return (
-        "SUCCESS",
-        cost,
-        0.0,
-        {"mode": mode, "solver": shared_settings.target_binary},
-    )
+class CustomRunner(ClaspTAE):
+    pass
 ```

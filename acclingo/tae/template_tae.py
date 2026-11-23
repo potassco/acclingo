@@ -1,26 +1,21 @@
+from collections.abc import Mapping
 from typing import Any
 
+from ConfigSpace import Configuration
 
-def target_function(
-    config: dict[str, Any],
-    instance: str,
-    cutoff: float,
-    seed: int,
-    **auxiliary_options: Any,
-) -> float:
-    """Define the target function contract for a custom runner plugin.
+from acclingo.tae.clasp_tae import ClaspTAE, RunnerResult
 
-    Args:
-        config: SMAC configuration for this trial.
-        instance: Instance path or identifier.
-        cutoff: Runtime cutoff in seconds.
-        seed: Trial random seed.
-        **auxiliary_options: Plugin-specific options supplied by the caller.
 
-    Raises:
-        NotImplementedError: Always; implement this function for a concrete target.
+class TemplateTAE(ClaspTAE):
+    """Starting point for a custom target runner."""
 
-    Returns:
-        The scalar trial cost.
-    """
-    raise NotImplementedError("Implement the solver invocation and return its cost")
+    def run(
+        self,
+        config: Configuration | Mapping[str, Any],
+        instance: str | None = None,
+        budget: float | None = None,
+        seed: int | None = None,
+        additional_info: dict[str, Any] | None = None,
+    ) -> RunnerResult:
+        """Execute a target trial and return its SMAC result."""
+        raise NotImplementedError("Implement the solver invocation and return its cost")

@@ -1,8 +1,11 @@
 import argparse
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
 
-from acclingo.cli import build_parser, resolve_executable
+from acclingo.cli import main, resolve_executable
 
 
 def test_resolve_executable_accepts_explicit_path(tmp_path):
@@ -17,19 +20,24 @@ def test_resolve_executable_rejects_missing_name():
         resolve_executable("acclingo-definitely-missing-solver")
 
 
-def test_cli_rejects_unknown_and_abbreviated_options():
-    parser = build_parser()
+def test_cli_help_only_includes_config_option(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--help"])
 
-    with pytest.raises(SystemExit):
-        parser.parse_args(["-i", "instances", "--sol", "clingo"])
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "--config" in help_text
+    assert "--memlimit" not in help_text
+    assert "--objective" not in help_text
+    assert "--tae-args" not in help_text
 
-    with pytest.raises(SystemExit):
-        parser.parse_args(["-i", "instances", "--unknown-option"])
 
-
-def test_cli_main_delegates_config_and_explicit_options(monkeypatch, tmp_path):
+def test_cli_main_delegates_config(monkeypatch, tmp_path):
     config_path = tmp_path / "run.yaml"
-    config_path.write_text("instance-dir: instances\ncutoff: 12\n", encoding="utf-8")
+    config_path.write_text(
+        "instance-dir: instances\ncutoff: 12\ntae:\n  class: runtime\n",
+        encoding="utf-8",
+    )
     received: list[str] | None = None
 
     class StubACClingo:
@@ -40,8 +48,172 @@ def test_cli_main_delegates_config_and_explicit_options(monkeypatch, tmp_path):
 
     monkeypatch.setattr("acclingo.acclingo.ACClingo", StubACClingo)
 
-    from acclingo.cli import main
-
-    argv = ["--config", str(config_path), "--cutoff", "7"]
+    argv = ["--config", str(config_path)]
     assert main(argv) == 0
     assert received == argv
+
+
+def test_cli_passes_settings_to_scenario_and_runner(monkeypatch, tmp_path):
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+    (instance_directory / "one.lp").touch()
+    config_path = tmp_path / "run.yaml"
+    runner_file = tmp_path / "runner.py"
+    config_path.write_text(
+        f"instance-dir: {instance_directory}\n"
+        "seed: 17\n"
+        "ac-budget: 91\n"
+        "cutoff: 13\n"
+        f"output-dir: {tmp_path / 'output'}\n"
+        f"tae:\n  class: {runner_file}\n  custom: value\n",
+        encoding="utf-8",
+    )
+    received = {}
+    parameter_space = object()
+
+    def create_scenario(**options):
+        received["scenario"] = options
+        return SimpleNamespace(output_directory=tmp_path / "output")
+
+    def build_runner(scenario, **options):
+        received["runner"] = options
+        return object()
+
+    class StubFacade:
+        def __init__(self, scenario, target_function, overwrite):
+            pass
+
+        def optimize(self):
+            return object()
+
+    monkeypatch.setattr(
+        "acclingo.acclingo.load_parameter_space", lambda path: parameter_space
+    )
+    monkeypatch.setattr("acclingo.acclingo.Scenario", create_scenario)
+
+    def load_runner(path):
+        assert Path(path) == runner_file
+        return build_runner
+
+    monkeypatch.setattr("acclingo.acclingo.load_tae_class", load_runner)
+    monkeypatch.setattr("acclingo.acclingo.AlgorithmConfigurationFacade", StubFacade)
+    monkeypatch.setattr(
+        "acclingo.acclingo.format_incumbent_command", lambda *args, **kwargs: ""
+    )
+
+    assert main(["--config", str(config_path)]) == 0
+    assert received["scenario"] == {
+        "configspace": parameter_space,
+        "instances": [str((instance_directory / "one.lp").resolve())],
+        "seed": 17,
+        "walltime_limit": 91,
+        "runtime_cutoff": 13,
+        "output_directory": tmp_path / "output",
+    }
+    assert "objective" not in received["runner"]
+    assert received["runner"]["misc"] == {"custom": "value"}
+
+
+def test_cli_loads_custom_class_from_its_exact_file(monkeypatch, tmp_path):
+    runner_file = tmp_path / "clasp_opt_tae.py"
+    runner_file.write_text(
+        "from acclingo.tae.clasp_tae import ClaspTAE\n"
+        "def helper(): return 'loaded'\n"
+        "class CustomRunner(ClaspTAE):\n"
+        "    def __init__(self, scenario, ta_bin, runsolver_bin, memlimit, par_factor, misc):\n"
+        "        self.marker = helper()\n"
+        "        self.options = misc\n",
+        encoding="utf-8",
+    )
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"instance-dir: [instance.lp]\ntae:\n  class: {runner_file}\n  custom: value\n",
+        encoding="utf-8",
+    )
+    received = {}
+
+    class StubFacade:
+        def __init__(self, scenario, target_function, overwrite):
+            received["runner"] = target_function
+
+        def optimize(self):
+            return object()
+
+    monkeypatch.setattr("acclingo.acclingo.load_parameter_space", lambda path: object())
+    monkeypatch.setattr(
+        "acclingo.acclingo.Scenario",
+        lambda *args, **kwargs: SimpleNamespace(output_directory=tmp_path / "output"),
+    )
+    monkeypatch.setattr("acclingo.acclingo.AlgorithmConfigurationFacade", StubFacade)
+    monkeypatch.setattr(
+        "acclingo.acclingo.format_incumbent_command", lambda *args, **kwargs: ""
+    )
+
+    assert main(["--config", str(config_path)]) == 0
+    assert type(received["runner"]).__name__ == "CustomRunner"
+    assert received["runner"].marker == "loaded"
+    assert received["runner"].options == {"custom": "value"}
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected_cost"),
+    [("clasp_tae.py", 5.0), ("clasp_opt_tae.py", 0.5)],
+)
+def test_cli_runs_selected_tae_with_default_smac_objective(
+    monkeypatch, tmp_path, filename, expected_cost
+):
+    instance = tmp_path / "fixture.lp"
+    instance.touch()
+    bounds = tmp_path / "bounds.csv"
+    bounds.write_text("fixture,200\n", encoding="utf-8")
+    runner_file = Path(__file__).resolve().parent / "tae" / filename
+    config_path = tmp_path / "run.yaml"
+    tae_options = (
+        f"  best_known: {bounds}\n  cost_function: deep\n"
+        if filename == "clasp_opt_tae.py"
+        else ""
+    )
+    config_path.write_text(
+        f"instance-dir: [{instance}]\ntae:\n  class: {runner_file}\n" + tae_options,
+        encoding="utf-8",
+    )
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    received = {}
+
+    class StubFacade:
+        def __init__(self, scenario, target_function, overwrite):
+            received["scenario"] = scenario
+            received["runner"] = target_function
+
+        def optimize(self):
+            return object()
+
+    monkeypatch.setattr(
+        "acclingo.acclingo.load_parameter_space", lambda path: parameter_space
+    )
+    monkeypatch.setattr("acclingo.acclingo.AlgorithmConfigurationFacade", StubFacade)
+    monkeypatch.setattr(
+        "acclingo.acclingo.format_incumbent_command", lambda *args, **kwargs: ""
+    )
+
+    assert main(["--config", str(config_path)]) == 0
+    assert received["scenario"].objectives == "cost"
+    result = received["runner"].evaluate_result(
+        "OPTIMUM FOUND\nOptimization: 100\nTime : 5.00s\n",
+        "runsolver_walltime: 5.000\nrunsolver_cputime: 4.500\n",
+        cutoff=10,
+        instance=str(instance),
+    )
+    assert result[1] == expected_cost
+
+
+def test_cli_rejects_runner_alias(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "instance-dir: [instance.lp]\ntae:\n  class: runtime\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="TAE class file does not exist"):
+        main(["--config", str(config_path)])

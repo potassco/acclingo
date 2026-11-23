@@ -56,7 +56,8 @@ def test_built_wheel_installs_and_runs_outside_checkout(tmp_path):
         capture_output=True,
         text=True,
     )
-    assert "--instance-dir" in help_result.stdout
+    assert "--config" in help_result.stdout
+    assert "--instance-dir" not in help_result.stdout
 
     resource_result = subprocess.run(
         [

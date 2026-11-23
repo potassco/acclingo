@@ -56,38 +56,51 @@ python -m pip install .
 acclingo --help
 ```
 
-The instance directory is required when starting optimization:
+All run settings are read from a YAML file. Pass its location when starting optimization:
 
-```
-acclingo --instance-dir <directory> [options]
+```sh
+acclingo --config run.yaml
 ```
 
-The package includes a verified clingo 5 parameter space and uses it when `--pcs-file` is omitted. Supply `--pcs-file <path>` to use another parameter-space file; ACClingo does not detect solver versions automatically.
+`--config` is the only run configuration option; `--help` displays usage information. TAE settings are grouped under `tae`, with the runner file path in `tae.class`.
+
+## Configuration
+
+| YAML key | Default | Description |
+| --- | --- | --- |
+| `instance-dir` | Required | Directory, instance-list file, or YAML list of instance paths. |
+| `fn-suffix` | `.*` | Glob suffix for files in an instance directory, for example `.lp`. |
+| `cutoff` | `10` | Per-trial time limit in seconds, a positive integer. |
+| `memlimit` | `2048` | Per-trial memory limit in MB, a positive integer. |
+| `ac-budget` | `360` | Overall wall-clock budget in seconds, nonnegative. |
+| `par-factor` | `10` | Penalty factor for unsuccessful runs, at least 1. |
+| `binary` | `clingo` | Solver executable name or path. |
+| `pcs-file` | packaged space | Path to an alternative parameter-space file. |
+| `output-dir` | `smac_output` | SMAC output directory. |
+| `runsolver` | `runsolver` | Resource-monitor executable name or path. |
+| `seed` | `12345` | Integer optimization seed. |
+| `verbose-level` | `INFO` | `INFO` or `DEBUG`. |
+| `tae` | Required | Runner selection and options; `class` must be a Python file path. |
+
+The packaged parameter space targets clingo 5. Relative shared paths, including instance-list entries, are resolved from the working directory where ACClingo is called, not from the YAML file's directory. TAE options are passed through unchanged; the shipped TAEs resolve `encoding` and `best_known` from the working directory when the runner is initialized. Explicit `binary` and `runsolver` settings are checked for executable availability. We recommend using absolute paths.
 
 ## External dependencies
 
-`clingo` and `runsolver` are external executables. They are not bundled with ACClingo. The solver is selected with `--binary` or `--solver` (default: `clingo`) and the resource monitor with `--runsolver` (default: `runsolver`). Use paths or executable names available in the caller's environment. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.
-
-## Migration from the standalone wrapper
-
-The removed `binaries/wrapper.py` was an ACLib-style standalone adapter. It translated threaded and component-style parameter specifications, invoked gzip instances through a shell pipeline, and parsed solver stdout for ACLib-style result fields. The current TAE classes and plugin interface do not retain that adapter interface or promise full behavior equivalence.
+`clingo` and `runsolver` are external executables. They are not bundled with ACClingo. Select them with the YAML `binary` and `runsolver` settings using paths or executable names available in the caller's environment. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.
 
 # Simple Example
-This simple example assumes that you have clingo installed. In this example we optimize the solving time for the instances inside the test-domain directory. We give it a 10 second cutoff per instance and configuration pair and a total wall time of 180 seconds. Run the following command while in the main acclingo folder:
-
-```sh
-acclingo --instance-dir test-domain/instances --cutoff 10 --ac-budget 180
-```
-
-A built-in TAE encoding can be set in YAML:
+This example assumes `clingo` and `runsolver` are installed. From the repository root, use the following configuration in `run.yaml` to optimize solving time with a 10-second cutoff and 180-second total budget:
 
 ```yaml
 instance-dir: test-domain/instances
 cutoff: 10
 ac-budget: 180
-tae-args:
+tae:
+  class: acclingo/tae/clasp_tae.py
   encoding: test-domain/blocks-encoding.lp
 ```
+
+Run `acclingo --config run.yaml` from the repository root.
 
 When acclingo finishes running it will print out the best configuration it found. Keep in mind that this configuration might still be the base configuration given by the pcs file.
 
@@ -100,48 +113,42 @@ Instead of runtime, we optimize a cost function taking into account runtime and 
 instance-dir: <directory>
 fn-suffix: .gz
 binary: <solver>
-run-obj: quality
 cutoff: <timeout>
 ac-budget: <timeout>
-tae-class: acclingo/tae/clasp_opt_tae.py
-tae-args:
+tae:
+  class: acclingo/tae/clasp_opt_tae.py
   best_known: <csv file>
 ```
 
-- `--fn-suffix ".gz"`: Only instances with extension `.gz` are considered in the instance directory
-- `--binary <solver>`: Provide a custom binary of the solver that gets called by the target algorithm execution class (TAE)
-- `--run-obj quality`: Instead of runtime optimize a cost function
-- `--cutoff <timeout>`: Timeout for individual algorithm runs
-- `--ac-budget <timeout>`: Timeout for ACClingo
-- `--tae-class acclingo/tae/clasp_opt_tae.py`: TAE that expects `<solver>` to be a `clingo` binary and grounded instances to include `#minimize` statements. If no solution was found or the resulting cost is bigger than the ParN score, the ParN score is returned as the cost. Otherwise the cost is runtime times the percentage difference between the achieved quality and the best known bound.
+The `quality` TAE expects a clingo-compatible solver and instances with optimization statements. It calculates cost using runtime and the best-known bound.
 
-The YAML `tae-args.best_known` file should have instance names without extensions in the first column and integers representing the best known bound in the second.
+The `tae.best_known` CSV file should have instance names without extensions in the first column and best-known bounds in the second.
 
 # Built-in TAE configuration
 
-Configure built-in runner settings in YAML with `tae-args`:
+Configure built-in runner settings in the nested `tae` mapping:
 
 ```yaml
 instance-dir: instances
-run-obj: runtime
-tae-args:
+tae:
+  class: acclingo/tae/clasp_tae.py
   encoding: encodings/problem.lp
   mode: clingo
   extra_args:
     - --heuristic=domain
 ```
 
-For quality optimization, set `run-obj: quality` and provide the best-known bounds CSV:
+For quality optimization, select `clasp_opt_tae.py` and provide the best-known bounds CSV:
 
 ```yaml
 instance-dir: instances
-run-obj: quality
-tae-args:
+tae:
+  class: acclingo/tae/clasp_opt_tae.py
   cost_function: deep
   best_known: bounds.csv
 ```
 
-`cost_function` accepts `diverse` or `deep`. Encoding and best-known paths are resolved relative to the YAML file. `extra_args` must be a list of strings. CLI `--tae-args` remains available for compatibility, but structured YAML is the preferred interface.
+`tae.class` must point to a Python file defining exactly one top-level class, which must be an SMAC `AbstractRunner` subclass. Imported classes and helper functions are allowed. Paths are resolved from the working directory. For an installed package, use the absolute path to the desired built-in runner file in the installed `acclingo/tae` directory, or provide a custom runner file. Other TAE options may be omitted when the selected runner does not require them. Built-in runners accept `encoding`, `mode` (`clingo` or `clasp`, default `clingo`), and `extra_args` (a list of strings). The quality runner requires `best_known` and accepts `cost_function`, either `diverse` (default) or `deep`. Custom runner options are passed through unchanged. See [TAE configuration](acclingo/tae/README.md) for the constructor contract.
 
 # Real-solver baseline
 

@@ -12,11 +12,10 @@ from acclingo.tae.quality import calculate_quality_cost
 class ClaspOptTAE(ClaspTAE):
     """Clasp target runner that optimizes an instance-specific quality bound."""
 
+    allowed_options = ClaspTAE.allowed_options | {"cost_function", "best_known"}
+
     def handle_misc_args(self, misc: dict[str, Any]) -> None:
         """Validate quality options and load best-known instance bounds."""
-        if self.run_obj != "quality":
-            raise ValueError("ClaspOptTAE only supports the 'quality' objective")
-
         self.cost_function = misc.get("cost_function", "diverse")
         if self.cost_function not in {"diverse", "deep"}:
             raise ValueError("cost_function must be either 'diverse' or 'deep'")
@@ -24,11 +23,18 @@ class ClaspOptTAE(ClaspTAE):
         bounds_file = misc.get("best_known")
         if bounds_file is None:
             raise ValueError(
-                "ClaspOptTAE requires --tae_args with a 'best_known' CSV path"
+                "ClaspOptTAE requires a 'tae.best_known' CSV path in the YAML configuration"
+            )
+        if not isinstance(bounds_file, str):
+            raise TypeError("best_known must be a string path")
+        bounds_path = Path(bounds_file).expanduser().resolve()
+        if not bounds_path.is_file():
+            raise ValueError(
+                f"Best-known quality bounds file does not exist: {bounds_path}"
             )
 
         self.best_known = {}
-        with Path(bounds_file).open(encoding="utf-8", newline="") as csv_file:
+        with bounds_path.open(encoding="utf-8", newline="") as csv_file:
             for row in csv.reader(csv_file):
                 if len(row) >= 2:
                     self.best_known[row[0].strip()] = float(row[1])
@@ -97,7 +103,10 @@ def create_runner(scenario: Scenario, options: dict[str, Any]) -> ClaspOptTAE:
         ta_bin=options["ta_bin"],
         runsolver_bin=options["runsolver_bin"],
         memlimit=options["memlimit"],
-        run_obj=options["run_obj"],
         par_factor=options["par_factor"],
-        misc=options,
+        misc={
+            key: value
+            for key, value in options.items()
+            if key not in {"ta_bin", "runsolver_bin", "memlimit", "par_factor"}
+        },
     )

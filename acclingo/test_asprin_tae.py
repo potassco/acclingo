@@ -80,7 +80,6 @@ def test_bundled_asprin_plugin_loads_through_runner_factory(tmp_path):
             "ta_bin": "asprin",
             "runsolver_bin": "runsolver",
             "memlimit": 512,
-            "run_obj": "runtime",
             "par_factor": 5,
         },
     )

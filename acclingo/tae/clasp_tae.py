@@ -32,13 +32,14 @@ float_regex = r"[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
 class ClaspTAE(AbstractRunner):
     """Run clingo configurations with resource monitoring."""
 
+    allowed_options = frozenset({"encoding", "mode", "extra_args"})
+
     def __init__(
         self,
         scenario: Scenario,
         ta_bin: str,
         runsolver_bin: str,
         memlimit: int = 2048,
-        run_obj: str = "runtime",
         par_factor: float = 10,
         misc: dict[str, Any] | None = None,
     ) -> None:
@@ -49,7 +50,6 @@ class ClaspTAE(AbstractRunner):
             ta_bin: Path or name of the clingo executable.
             runsolver_bin: Path or name of the runsolver executable.
             memlimit: Memory limit passed to runsolver, in MB.
-            run_obj: Target objective, usually ``runtime`` or ``quality``.
             par_factor: Penalized cost multiplier for unsuccessful runs.
             misc: Objective-specific runner options.
         """
@@ -59,16 +59,24 @@ class ClaspTAE(AbstractRunner):
         self.runsolver_bin = runsolver_bin
         self.memlimit = memlimit
         self.par_factor = par_factor
-        self.run_obj = run_obj
-
         self.encoding = ""
 
         self.mode = "clingo"
         misc = misc or {}
+        unknown = sorted(set(misc) - self.allowed_options)
+        if unknown:
+            raise ValueError("Unknown TAE setting(s): " + ", ".join(unknown))
         if "encoding" in misc and not isinstance(misc["encoding"], str):
             raise TypeError("encoding must be a string path")
+        if "encoding" in misc:
+            encoding_path = Path(misc["encoding"]).expanduser().resolve()
+            if not encoding_path.is_file():
+                raise ValueError(f"Encoding file does not exist: {encoding_path}")
+            self.encoding = str(encoding_path)
         if "mode" in misc and not isinstance(misc["mode"], str):
             raise TypeError("mode must be a string")
+        if "mode" in misc and misc["mode"] not in {"clasp", "clingo"}:
+            raise ValueError("mode must be 'clasp' or 'clingo'")
 
         self.extra_args = misc.get("extra_args", [])
         if not isinstance(self.extra_args, list) or not all(
@@ -76,9 +84,6 @@ class ClaspTAE(AbstractRunner):
         ):
             raise ValueError("extra_args must be a list of strings")
         self.logger = logging.getLogger(__name__)
-
-        if "encoding" in misc:
-            self.encoding = misc["encoding"]
 
         if "mode" in misc:
             self.mode = misc["mode"]
@@ -107,11 +112,7 @@ class ClaspTAE(AbstractRunner):
         return 1
 
     def handle_misc_args(self, misc: dict[str, Any]) -> None:
-        """Validate objective-specific miscellaneous runner options."""
-        if self.run_obj != "runtime":
-            raise ValueError(
-                f"ClaspTAE does not support the {self.run_obj!r} objective"
-            )
+        """Validate runner-specific miscellaneous options."""
 
     def run(
         self,

@@ -18,24 +18,6 @@ def resolve_executable(value: str) -> str:
     return resolved
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Build the public command-line parser without automatic abbreviations."""
-    parser = argparse.ArgumentParser(
-        prog="acclingo",
-        description="Configure and run clingo-based target programs.",
-        allow_abbrev=False,
-    )
-    parser.add_argument("-c", "--config")
-    parser.add_argument("-i", "--instance-dir")
-    parser.add_argument("--solver", "--binary", default="clingo")
-    parser.add_argument("--runsolver", default="runsolver")
-    parser.add_argument("-p", "--pcs-file", default=None)
-    parser.add_argument("--cutoff", type=int, default=10)
-    parser.add_argument("--ac-budget", type=float, default=360)
-    parser.add_argument("--output-dir", type=Path, default=Path("smac_output"))
-    return parser
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ACClingo command-line application.
 

@@ -1,5 +1,7 @@
+import ast
 import importlib.util
 import inspect
+import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +24,42 @@ type RunnerResult = tuple[
 type PluginTargetFunction = Callable[..., Any]
 
 
+def load_tae_class(plugin_path: str | Path) -> type[AbstractRunner]:
+    """Load the sole class defined in a Python target runner file."""
+    path = Path(plugin_path)
+    if not path.is_file():
+        raise ValueError(f"TAE class file does not exist: {path}")
+    if path.suffix != ".py":
+        raise ValueError(f"TAE class file must be a Python file: {path}")
+
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    classes = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
+    if len(classes) != 1 or classes[0] not in tree.body:
+        raise ValueError(
+            f"TAE class file must define exactly one top-level class: {path}"
+        )
+
+    module_name = f"acclingo_tae_{uuid4().hex}"
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"Could not load TAE class file: {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+        runner_class = getattr(module, classes[0].name)
+        if (
+            not inspect.isclass(runner_class)
+            or runner_class.__module__ != module_name
+            or not issubclass(runner_class, AbstractRunner)
+        ):
+            raise TypeError("TAE class must be an SMAC AbstractRunner subclass")
+    except BaseException:
+        del sys.modules[module_name]
+        raise
+    return runner_class
+
+
 @dataclass(frozen=True)
 class PluginSharedSettings:
     """Run settings shared with every custom target plugin."""
@@ -29,7 +67,6 @@ class PluginSharedSettings:
     target_binary: str | None = None
     runsolver_binary: str | None = None
     memlimit: int | None = None
-    run_objective: str = "runtime"
     par_factor: float = 1.0
 
     def __getitem__(self, name: str) -> Any:
@@ -285,7 +322,6 @@ def load_target_runner(
         target_binary=runner_options.get("ta_bin"),
         runsolver_binary=runner_options.get("runsolver_bin"),
         memlimit=runner_options.get("memlimit"),
-        run_objective=runner_options.get("run_obj", "runtime"),
         par_factor=runner_options.get("par_factor", 1.0),
     )
     reserved = {

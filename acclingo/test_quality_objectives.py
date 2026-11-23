@@ -96,7 +96,6 @@ def test_quality_runner_uses_instance_bound_and_legacy_formula(tmp_path):
         scenario,
         ta_bin="clingo",
         runsolver_bin="runsolver",
-        run_obj="quality",
         misc={"best_known": str(bounds_path), "cost_function": "deep"},
     )
 
@@ -108,6 +107,24 @@ def test_quality_runner_uses_instance_bound_and_legacy_formula(tmp_path):
     )
 
     assert result[:4] == (StatusType.SUCCESS, 0.5, 5.0, 4.5)
+
+
+def test_quality_runner_requires_yaml_best_known(tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture.lp"],
+        objectives="quality",
+        output_directory=tmp_path / "output",
+    )
+
+    with pytest.raises(ValueError, match=r"tae\.best_known"):
+        ClaspOptTAE(
+            scenario,
+            ta_bin="clingo",
+            runsolver_bin="runsolver",
+        )
 
 
 def test_quality_runner_rejects_missing_instance_bounds(tmp_path):
@@ -130,7 +147,6 @@ def test_quality_runner_rejects_missing_instance_bounds(tmp_path):
             scenario,
             ta_bin="clingo",
             runsolver_bin="runsolver",
-            run_obj="quality",
             misc={"best_known": str(bounds_path)},
         )
 
@@ -152,7 +168,6 @@ def test_quality_runner_accepts_bounds_without_instance_extension(tmp_path):
         scenario,
         ta_bin="clingo",
         runsolver_bin="runsolver",
-        run_obj="quality",
         misc={"best_known": str(bounds_path)},
     )
 
@@ -181,7 +196,6 @@ def test_bundled_quality_plugin_loads_through_runner_factory(tmp_path):
             "ta_bin": "clingo",
             "runsolver_bin": "runsolver",
             "memlimit": 512,
-            "run_obj": "quality",
             "par_factor": 5,
         },
     )
