@@ -6,12 +6,11 @@ from smac import AlgorithmConfigurationFacade
 
 from acclingo.configspace import format_incumbent_command, load_parameter_space
 from acclingo.io.cmd_reader import CMDReader
-from acclingo.tae.clasp_tae import ClaspTAE
-from acclingo.tae.clasp_opt_tae import ClaspOptTAE
-from acclingo.tae.asprin_tae import AsprinTAE
-from acclingo.tae.plugins import load_target_runner
 from acclingo.smac_support import build_scenario
-
+from acclingo.tae.asprin_tae import AsprinTAE
+from acclingo.tae.clasp_opt_tae import ClaspOptTAE
+from acclingo.tae.clasp_tae import ClaspTAE
+from acclingo.tae.plugins import load_target_runner
 
 __maintainer__ = "Marius Lindauer"
 __license__ = "BSD"

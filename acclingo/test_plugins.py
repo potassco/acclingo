@@ -5,8 +5,8 @@ from smac.runhistory.enumerations import StatusType
 
 from acclingo.tae.plugins import (
     load_target_runner,
-    normalize_plugin_result,
     normalize_choice,
+    normalize_plugin_result,
     require_mapping,
 )
 
@@ -92,7 +92,7 @@ def test_plugin_without_explicit_callable_is_rejected(tmp_path):
     plugin_path = tmp_path / "plugin.py"
     plugin_path.write_text("class UnnamedRunner: pass\n", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="target_function.*create_runner"):
+    with pytest.raises(ValueError, match=r"target_function.*create_runner"):
         load_target_runner(plugin_path, make_scenario(tmp_path))
 
 

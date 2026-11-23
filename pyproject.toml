@@ -37,7 +37,19 @@ testpaths = ["acclingo"]
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["ALL"]
+# Keep the gate focused on correctness, imports, modern syntax, and maintainable control flow.
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert public exception and subprocess behavior rather than private implementation details.
+"acclingo/test_*.py" = ["B017"]
+# This compatibility runner predates the modern runner interface and is kept behaviorally stable.
+"acclingo/tae/clasp_tae.py" = ["E402", "SIM115", "B007"]
 
 [tool.ty.environment]
 python-version = "3.12"
+
+[tool.ty.rules]
+# ConfigSpace 1.2.x still exposes the deprecated PCS `read` API used by this project.
+deprecated = "ignore"

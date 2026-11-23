@@ -26,16 +26,26 @@ With [uv](https://docs.astral.sh/uv/) installed, create the development environm
 make install
 ```
 
-Run the test suite and all repository checks from the root:
+Run the test suite or all repository checks from the root:
 
 ```sh
 make test
 make check
 ```
 
-The test suite uses pytest. `make check` runs Ruff formatting and lint checks plus ty type checking.
+`make check` runs Ruff formatting and lint checks, ty type checking, and the pytest suite.
+Ruff uses a focused correctness and modern-syntax policy rather than every available rule.
+Test assertions and third-party typing limitations are handled with narrow, documented exceptions.
 
-The checks currently report existing lint and type errors. Type checking uses the selected Python environment to resolve project dependencies.
+## Supported environments
+
+Python 3.12 is the minimum supported version. Linux CI also tests Python 3.13; SMAC 2.4.1,
+ConfigSpace 1.2.2, and PyYAML 6 declare compatibility with these runtimes. Newer Python
+versions are not claimed until the project dependencies and the test suite verify them.
+
+Use `uv run pytest -q` for the suite, `uv run ruff format --check .` and
+`uv run ruff check .` for style checks, and `uv run ty check --python "$(uv run python -c 'import sys; print(sys.executable)')"`
+for type checking.
 
 # Usage
 

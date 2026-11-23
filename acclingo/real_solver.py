@@ -2,6 +2,7 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 
@@ -13,14 +14,18 @@ def _resolve_executable(
     requested: str | None,
     name: str,
     environment_name: str,
-    environ: dict[str, str],
+    environ: Mapping[str, str],
 ) -> Path:
-    candidates = [requested] if requested else []
+    candidates: list[str] = []
     if requested:
         candidates.append(requested)
     else:
-        candidates.append(environ.get(environment_name))
-        candidates.append(shutil.which(name, path=environ.get("PATH")))
+        environment_candidate = environ.get(environment_name)
+        if environment_candidate:
+            candidates.append(environment_candidate)
+        resolved_name = shutil.which(name, path=environ.get("PATH"))
+        if resolved_name:
+            candidates.append(resolved_name)
 
     for candidate in candidates:
         if candidate:
@@ -40,23 +45,24 @@ def _resolve_executable(
 def resolve_real_solver_prerequisites(
     clingo_bin: str | None = None,
     runsolver_bin: str | None = None,
-    environ: dict[str, str] | None = None,
+    environ: Mapping[str, str] | None = None,
 ) -> tuple[Path, Path]:
     """Resolve and verify clingo 5 and runsolver executables."""
-    environ = os.environ if environ is None else environ
+    resolved_environment: Mapping[str, str]
+    resolved_environment = os.environ if environ is None else environ
 
     clingo = _resolve_executable(
         clingo_bin,
         "clingo",
         "ACCLINGO_CLINGO_BIN",
-        environ,
+        resolved_environment,
     )
 
     runsolver = _resolve_executable(
         runsolver_bin,
         "runsolver",
         "ACCLINGO_RUNSOLVER_BIN",
-        environ,
+        resolved_environment,
     )
 
     try:

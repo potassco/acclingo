@@ -51,16 +51,12 @@ def test_options(options: str, program: str) -> int:
 
     # print(options)
     try:
-        output = subprocess.check_output(
-            "echo a.  | {} {}".format(options, program), shell=True
-        )
+        output = subprocess.check_output(f"echo a.  | {options} {program}", shell=True)
     except subprocess.CalledProcessError as e:
         output = e.output
 
     if b"\nSATISFIABLE" not in output and b"MODEL FOUND" not in output:
-        raise ValueError(
-            "Option: {} \n DOES NOT WORK\noutput: {}".format(options, output)
-        )
+        raise ValueError(f"Option: {options} \n DOES NOT WORK\noutput: {output}")
 
     return 1  # all good :)
 
@@ -94,7 +90,7 @@ def parse_options_from_folder(
         options = get_options_func(path, thread_separator)
         path_split = path.split("/")
         name = "---".join(path_split[-3:-1])
-        lines.append("{} ; {}".format(name, options))
+        lines.append(f"{name} ; {options}")
 
     if add_defaults:
         lines.extend(DEFAULT_CONFIGS.values())
@@ -126,10 +122,7 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    if args.parallel_options:
-        thread_separator = " // "
-    else:
-        thread_separator = " "
+    thread_separator = " // " if args.parallel_options else " "
 
     config = parse_options_from_folder(
         args.folder,

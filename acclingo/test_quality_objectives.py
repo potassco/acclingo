@@ -124,7 +124,7 @@ def test_quality_runner_rejects_missing_instance_bounds(tmp_path):
     )
 
     with pytest.raises(
-        ValueError, match="Missing best-known quality bounds.*fixture.lp"
+        ValueError, match=r"Missing best-known quality bounds.*fixture\.lp"
     ):
         ClaspOptTAE(
             scenario,
