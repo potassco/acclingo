@@ -1,5 +1,4 @@
 import os
-from pathlib import Path
 
 import pytest
 from ConfigSpace import Configuration, ConfigurationSpace, UniformIntegerHyperparameter
@@ -78,7 +77,9 @@ def test_command_reader_rejects_unknown_and_abbreviated_options(tmp_path):
         CMDReader().read_cmd(["--unknown", "value"])
 
 
-def test_command_reader_structured_builtin_tae_settings_resolve_relative_paths(tmp_path, monkeypatch):
+def test_command_reader_structured_builtin_tae_settings_resolve_relative_paths(
+    tmp_path, monkeypatch
+):
     instance_directory = tmp_path / "instances"
     instance_directory.mkdir()
     (instance_directory / "one.lp").touch()
@@ -122,9 +123,7 @@ def test_command_reader_rejects_invalid_builtin_tae_settings(tmp_path, monkeypat
 
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        "instances: instances\n"
-        "tae-args:\n"
-        "  extra_args: --heuristic=domain\n",
+        "instances: instances\ntae-args:\n  extra_args: --heuristic=domain\n",
         encoding="utf-8",
     )
 
@@ -132,7 +131,9 @@ def test_command_reader_rejects_invalid_builtin_tae_settings(tmp_path, monkeypat
         CMDReader().read_cmd(["--config", str(config_path)])
 
 
-def test_command_reader_rejects_quality_settings_with_runtime_objective(tmp_path, monkeypatch):
+def test_command_reader_rejects_quality_settings_with_runtime_objective(
+    tmp_path, monkeypatch
+):
     instance_directory = tmp_path / "instances"
     instance_directory.mkdir()
     (instance_directory / "one.lp").touch()
@@ -144,14 +145,13 @@ def test_command_reader_rejects_quality_settings_with_runtime_objective(tmp_path
     bounds.write_text("one.lp,100\n", encoding="utf-8")
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        "instances: instances\n"
-        "run-obj: runtime\n"
-        "tae-args:\n"
-        "  best_known: bounds.csv\n",
+        "instances: instances\nrun-obj: runtime\ntae-args:\n  best_known: bounds.csv\n",
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match="Quality TAE settings require the 'quality' objective"):
+    with pytest.raises(
+        ValueError, match="Quality TAE settings require the 'quality' objective"
+    ):
         CMDReader().read_cmd(["--config", str(config_path)])
 
 

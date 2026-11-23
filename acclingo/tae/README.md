@@ -58,11 +58,18 @@ from acclingo.tae.plugins import normalize_choice, normalize_float, require_mapp
 
 def validate_options(shared_settings, plugin_options):
     require_mapping(plugin_options)
-    normalize_choice(plugin_options.get("mode", "fast"), {"fast": "fast", "slow": "slow"})
+    normalize_choice(
+        plugin_options.get("mode", "fast"), {"fast": "fast", "slow": "slow"}
+    )
 
 
 def target_function(config, instance, cutoff, seed, shared_settings, plugin_options):
     mode = normalize_choice(plugin_options["mode"], {"fast": "fast", "slow": "slow"})
     cost = normalize_float(plugin_options.get("cost", 1.0))
-    return ("SUCCESS", cost, 0.0, {"mode": mode, "solver": shared_settings.target_binary})
+    return (
+        "SUCCESS",
+        cost,
+        0.0,
+        {"mode": mode, "solver": shared_settings.target_binary},
+    )
 ```

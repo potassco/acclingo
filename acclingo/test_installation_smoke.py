@@ -1,7 +1,7 @@
-from pathlib import Path
 import subprocess
 import sys
 import venv
+from pathlib import Path
 
 
 def test_built_wheel_installs_and_runs_outside_checkout(tmp_path):

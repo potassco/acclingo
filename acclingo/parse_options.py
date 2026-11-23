@@ -14,9 +14,8 @@ SPECIAL = -1
 
 def read_traj_aclib(file_path: str | Path) -> list[str]:
     """Read the incumbent option list from an AClib trajectory JSON file."""
-    with open(file_path, "r") as f:
-        for line in f:
-            pass
+    with open(file_path) as f:
+        line = f.readlines()[-1]
 
     options_list = json.loads(line)[INCUMBENT]
     options_list = [opt.replace("'", "") for opt in options_list]

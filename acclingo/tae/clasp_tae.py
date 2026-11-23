@@ -311,7 +311,7 @@ class ClaspTAE(AbstractRunner):
             while params != []:
                 head = params.pop(0)
                 value = str(params.pop(0)).replace("'", "")
-                if not "solver" in head:
+                if "solver" not in head:
                     value = value.replace("__", ",")
                 value_is_int = False
                 try:
@@ -353,7 +353,7 @@ class ClaspTAE(AbstractRunner):
                         skip = False
                         flag = False
                         component = -1
-                        if params_to_tags.get(parameterName) == None:
+                        if params_to_tags.get(parameterName) is None:
                             params_to_tags[parameterName] = set()
                         for opt in optionSplits:
                             if opt == "F":  # Flag
@@ -366,14 +366,14 @@ class ClaspTAE(AbstractRunner):
                                 component = int(opt)
                             except ValueError:
                                 params_to_tags[parameterName].add(opt)
-                        if skip == True:
+                        if skip:
                             continue
-                        if flag == True and value == "no":
+                        if flag and value == "no":
                             continue  # won't be passed to solver
-                        if flag == True and value == "yes":
+                        if flag and value == "yes":
                             value = ""
                         if component != -1:
-                            if localParam.get(parameterName) == None:
+                            if localParam.get(parameterName) is None:
                                 localParam[parameterName] = {}
                             localParam[parameterName][component] = value
                         else:
@@ -424,7 +424,7 @@ class ClaspTAE(AbstractRunner):
             index = 1
             # remove all duplicates
             for thread, dup in dup_dict.items():
-                if dup == True:
+                if dup:
                     dups += 1
                     thread_to_solver.pop(thread)
                     thread_to_params.pop(thread)
@@ -497,7 +497,7 @@ class ClaspTAE(AbstractRunner):
             dictionary with at least the keys:
             ta_status, ta_quality, clingo_runtime
         """
-        self.logger.debug("reading solver results from %s" % (fn))
+        self.logger.debug(f"reading solver results from {fn}")
         with open(fn) as fp:
             data = str(fp.read())
 
@@ -512,15 +512,13 @@ class ClaspTAE(AbstractRunner):
         if match:
             ta_quality = int(match.group(1))
 
-        if re.search("UNSATISFIABLE", data):
+        if (
+            re.search("UNSATISFIABLE", data)
+            or re.search("SATISFIABLE", data)
+            or re.search("OPTIMUM FOUND", data)
+        ):
             ta_status = StatusType.SUCCESS
-        elif re.search("SATISFIABLE", data):
-            ta_status = StatusType.SUCCESS
-        elif re.search("OPTIMUM FOUND", data):
-            ta_status = StatusType.SUCCESS
-        elif re.search("s UNKNOWN", data):
-            ta_status = StatusType.TIMEOUT
-        elif re.search("INDETERMINATE", data):
+        elif re.search("s UNKNOWN", data) or re.search("INDETERMINATE", data):
             ta_status = StatusType.TIMEOUT
 
         runtime_match = re.search(r"Time[ ]*:[ ]*(\d+\.\d+)s", data)
@@ -568,7 +566,7 @@ class ClaspTAE(AbstractRunner):
         ta_runtime = None
         ta_exit_code = None
 
-        self.logger.debug("Reading runsolver output from %s" % (watcher_fn))
+        self.logger.debug(f"Reading runsolver output from {watcher_fn}")
         with open(watcher_fn) as fp:
             data = str(fp.read())
 
@@ -582,14 +580,10 @@ class ClaspTAE(AbstractRunner):
         ):
             ta_status = StatusType.TIMEOUT
 
-        cpu_pattern1 = re.compile(
-            "^runsolver_cputime: (%s)" % (float_regex), re.MULTILINE
-        )
+        cpu_pattern1 = re.compile(f"^runsolver_cputime: ({float_regex})", re.MULTILINE)
         cpu_match1 = re.search(cpu_pattern1, data)
 
-        cpu_pattern2 = re.compile(
-            "^CPU time \\(s\\): (%s)" % (float_regex), re.MULTILINE
-        )
+        cpu_pattern2 = re.compile(f"^CPU time \\(s\\): ({float_regex})", re.MULTILINE)
         cpu_match2 = re.search(cpu_pattern2, data)
 
         if cpu_match1:
