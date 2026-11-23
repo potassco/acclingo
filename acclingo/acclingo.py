@@ -8,7 +8,7 @@ from smac.runner.abstract_runner import AbstractRunner
 
 from acclingo.configspace import format_incumbent_command, load_parameter_space
 from acclingo.io.cmd_reader import CMDReader
-from acclingo.tae.plugins import load_tae_class
+from acclingo.tae.loader import load_tae_class
 
 __maintainer__ = "Marius Lindauer"
 __license__ = "BSD"

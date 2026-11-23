@@ -2,7 +2,6 @@ import csv
 from pathlib import Path
 from typing import Any
 
-from smac import Scenario
 from smac.runhistory.enumerations import StatusType
 
 from acclingo.tae.clasp_tae import ClaspTAE
@@ -94,19 +93,3 @@ class ClaspOptTAE(ClaspTAE):
         name = Path(instance).name
         name = name[:-3] if name.endswith(".gz") else name
         return name, Path(name).stem
-
-
-def create_runner(scenario: Scenario, options: dict[str, Any]) -> ClaspOptTAE:
-    """Create a ClaspOptTAE runner from shared and plugin options."""
-    return ClaspOptTAE(
-        scenario,
-        ta_bin=options["ta_bin"],
-        runsolver_bin=options["runsolver_bin"],
-        memlimit=options["memlimit"],
-        par_factor=options["par_factor"],
-        misc={
-            key: value
-            for key, value in options.items()
-            if key not in {"ta_bin", "runsolver_bin", "memlimit", "par_factor"}
-        },
-    )

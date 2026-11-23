@@ -3,10 +3,8 @@ from pathlib import Path
 from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
 from smac import Scenario
 from smac.runhistory.enumerations import StatusType
-from smac.runner.abstract_runner import AbstractRunner
 
 from acclingo.tae.asprin_tae import AsprinTAE
-from acclingo.tae.plugins import load_target_runner
 
 
 def make_scenario(tmp_path):
@@ -66,22 +64,3 @@ def test_asprin_optimum_is_success_and_extra_args_reach_command(tmp_path, monkey
     assert "--asprin-mode=optN" in command
     for path in (solver_file, watcher_file, config_file):
         Path(path).unlink(missing_ok=True)
-
-
-def test_bundled_asprin_plugin_loads_through_runner_factory(tmp_path):
-    scenario = make_scenario(tmp_path)
-    plugin_path = Path(__file__).parent / "tae" / "asprin_tae.py"
-
-    runner = load_target_runner(
-        plugin_path,
-        scenario,
-        {"extra_args": ["--asprin-mode=optN"]},
-        runner_options={
-            "ta_bin": "asprin",
-            "runsolver_bin": "runsolver",
-            "memlimit": 512,
-            "par_factor": 5,
-        },
-    )
-
-    assert isinstance(runner, AbstractRunner)

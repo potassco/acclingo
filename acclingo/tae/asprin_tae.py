@@ -1,6 +1,3 @@
-from typing import Any
-
-from smac import Scenario
 from smac.runhistory.enumerations import StatusType
 
 from acclingo.tae.clasp_tae import ClaspTAE
@@ -34,19 +31,3 @@ class AsprinTAE(ClaspTAE):
                 additional_info,
             )
         return result
-
-
-def create_runner(scenario: Scenario, options: dict[str, Any]) -> AsprinTAE:
-    """Create an AsprinTAE from shared and TAE-specific options."""
-    return AsprinTAE(
-        scenario,
-        ta_bin=options["ta_bin"],
-        runsolver_bin=options["runsolver_bin"],
-        memlimit=options["memlimit"],
-        par_factor=options["par_factor"],
-        misc={
-            key: value
-            for key, value in options.items()
-            if key not in {"ta_bin", "runsolver_bin", "memlimit", "par_factor"}
-        },
-    )

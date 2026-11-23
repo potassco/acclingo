@@ -1,15 +1,12 @@
 import csv
 import math
-from pathlib import Path
 
 import pytest
 from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
 from smac import Scenario
 from smac.runhistory.enumerations import StatusType
-from smac.runner.abstract_runner import AbstractRunner
 
 from acclingo.tae.clasp_opt_tae import ClaspOptTAE
-from acclingo.tae.plugins import load_target_runner
 from acclingo.tae.quality import calculate_quality_cost
 
 
@@ -172,32 +169,3 @@ def test_quality_runner_accepts_bounds_without_instance_extension(tmp_path):
     )
 
     assert runner.best_known["fixture"] == 100
-
-
-def test_bundled_quality_plugin_loads_through_runner_factory(tmp_path):
-    bounds_path = tmp_path / "bounds.csv"
-    bounds_path.write_text("fixture.lp,100\n", encoding="utf-8")
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture.lp"],
-        objectives="quality",
-        runtime_cutoff=10,
-        output_directory=tmp_path / "output",
-    )
-    plugin_path = Path(__file__).parent / "tae" / "clasp_opt_tae.py"
-
-    runner = load_target_runner(
-        plugin_path,
-        scenario,
-        {"best_known": str(bounds_path), "cost_function": "deep"},
-        runner_options={
-            "ta_bin": "clingo",
-            "runsolver_bin": "runsolver",
-            "memlimit": 512,
-            "par_factor": 5,
-        },
-    )
-
-    assert isinstance(runner, AbstractRunner)

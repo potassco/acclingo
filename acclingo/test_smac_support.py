@@ -10,7 +10,6 @@ from smac.runhistory.enumerations import StatusType
 from acclingo.io.cmd_reader import CMDReader, RunConfiguration
 from acclingo.tae.clasp_opt_tae import ClaspOptTAE
 from acclingo.tae.clasp_tae import ClaspTAE
-from acclingo.tae.plugins import load_target_runner
 
 TAE_DIRECTORY = Path(__file__).resolve().parent / "tae"
 RUNTIME_TAE = TAE_DIRECTORY / "clasp_tae.py"
@@ -253,19 +252,12 @@ def test_command_reader_resolves_yaml_paths_from_cwd(tmp_path, monkeypatch):
     assert args.tae_class == str(tmp_path / "custom_plugin.py")
 
 
-def test_custom_plugin_tae_values_pass_through_unchanged(tmp_path, monkeypatch):
+def test_command_reader_preserves_custom_tae_options(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     instance = tmp_path / "fixture.lp"
     instance.touch()
     plugin = tmp_path / "custom_plugin.py"
-    plugin.write_text(
-        "def target_function(config, instance, cutoff, seed, shared_settings, plugin_options):\n"
-        "    assert plugin_options['type'] == 'custom-type'\n"
-        "    assert plugin_options['tae-class'] == 'custom-class'\n"
-        "    assert plugin_options['tae_class'] == 'custom_class'\n"
-        "    return 1.0\n",
-        encoding="utf-8",
-    )
+    plugin.write_text("class CustomRunner:\n    pass\n", encoding="utf-8")
     runsolver = tmp_path / "runsolver"
     runsolver.touch(mode=0o755)
     config = tmp_path / "run.yaml"
@@ -292,14 +284,6 @@ def test_custom_plugin_tae_values_pass_through_unchanged(tmp_path, monkeypatch):
         "tae_class": "custom_class",
     }
     assert str(instance.resolve()) in instances
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(parameter_space, instances=instances)
-    assert args.tae_class is not None
-    runner = load_target_runner(args.tae_class, scenario, args.tae_args)
-    assert (
-        runner.run(parameter_space.get_default_configuration(), instances[0])[1] == 1.0
-    )
 
 
 def test_command_reader_rejects_unknown_and_abbreviated_options(tmp_path):
