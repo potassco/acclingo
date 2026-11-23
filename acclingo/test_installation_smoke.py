@@ -1,25 +1,25 @@
+import shutil
 import subprocess
-import sys
-import venv
 from pathlib import Path
+
+import pytest
 
 
 def test_built_wheel_installs_and_runs_outside_checkout(tmp_path):
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is required for the isolated package smoke test")
+
     repository_root = Path(__file__).resolve().parents[1]
     wheel_directory = tmp_path / "wheels"
     wheel_directory.mkdir()
 
-    build_python = repository_root / ".venv" / "bin" / "python"
-    if not build_python.is_file():
-        build_python = Path(sys.executable)
-
     subprocess.run(
         [
-            str(build_python),
-            "-m",
+            uv,
             "build",
             "--wheel",
-            "--outdir",
+            "--out-dir",
             str(wheel_directory),
             str(repository_root),
         ],
@@ -30,12 +30,17 @@ def test_built_wheel_installs_and_runs_outside_checkout(tmp_path):
 
     wheel = next(wheel_directory.glob("acclingo-*.whl"))
     environment_directory = tmp_path / "venv"
-    venv.EnvBuilder(with_pip=True).create(environment_directory)
+    subprocess.run(
+        [uv, "venv", "--python", "3.12", str(environment_directory)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
     python = environment_directory / "bin" / "python"
     executable = environment_directory / "bin" / "acclingo"
 
     subprocess.run(
-        [str(python), "-m", "pip", "install", str(wheel)],
+        [uv, "pip", "install", "--python", str(python), str(wheel)],
         check=True,
         capture_output=True,
         text=True,
