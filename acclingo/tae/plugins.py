@@ -32,21 +32,6 @@ class PluginSharedSettings:
     run_objective: str = "runtime"
     par_factor: float = 1.0
 
-    @property
-    def ta_bin(self) -> str | None:
-        """Return the shared target binary using the legacy property name."""
-        return self.target_binary
-
-    @property
-    def runsolver_bin(self) -> str | None:
-        """Return the shared runsolver binary using the legacy property name."""
-        return self.runsolver_binary
-
-    @property
-    def run_obj(self) -> str:
-        """Return the shared objective using the legacy property name."""
-        return self.run_objective
-
     def __getitem__(self, name: str) -> Any:
         """Return a shared setting by mapping-style key lookup."""
         return getattr(self, name)

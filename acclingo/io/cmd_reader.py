@@ -276,7 +276,7 @@ class CMDReader:
             "run_obj": "runtime",
             "par_factor": 10.0,
             "binary": "clingo",
-            "pcs_file": "pcs/all_params.pcs",
+            "pcs_file": None,
             "output_dir": Path("smac_output"),
             "runsolver": "runsolver",
             "tae_class": None,
