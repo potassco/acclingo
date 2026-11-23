@@ -1,14 +1,25 @@
 import gzip
 import logging
 import re
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from subprocess import PIPE, Popen
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any
 
+from ConfigSpace import Configuration
 from smac import Scenario
+from smac.runhistory.dataclasses import TrialInfo, TrialValue
 from smac.runhistory.enumerations import StatusType
 from smac.runner.abstract_runner import AbstractRunner
+
+type RunnerResult = tuple[
+    StatusType,
+    float,
+    float,
+    float,
+    dict[str, object],
+]
 
 from acclingo.tae.runtime import evaluate_run_result
 
@@ -74,21 +85,25 @@ class ClaspTAE(AbstractRunner):
 
         self.handle_misc_args(misc)
 
-    def submit_trial(self, trial_info):
+    def submit_trial(self, trial_info: TrialInfo) -> None:
+        """Execute and queue one target trial."""
         self._results_queue.append(self.run_wrapper(trial_info))
 
-    def iter_results(self):
+    def iter_results(self) -> Iterator[tuple[TrialInfo, TrialValue]]:
+        """Return and clear results currently queued by SMAC."""
         results = self._results_queue.copy()
         self._results_queue.clear()
         return iter(results)
 
-    def wait(self):
-        return None
+    def wait(self) -> None:
+        """Wait for synchronous trial execution to finish."""
 
-    def is_running(self):
+    def is_running(self) -> bool:
+        """Report whether asynchronous trial execution is active."""
         return False
 
-    def count_available_workers(self):
+    def count_available_workers(self) -> int:
+        """Return the number of synchronous worker slots."""
         return 1
 
     def handle_misc_args(self, misc: dict[str, Any]) -> None:
@@ -98,12 +113,20 @@ class ClaspTAE(AbstractRunner):
                 f"ClaspTAE does not support the {self.run_obj!r} objective"
             )
 
-    def run(self, config, instance=None, budget=None, seed=None, additional_info=None):
+    def run(
+        self,
+        config: Configuration | Mapping[str, Any],
+        instance: str | None = None,
+        budget: float | None = None,
+        seed: int | None = None,
+        additional_info: dict[str, Any] | None = None,
+    ) -> RunnerResult:
+        """Execute one clingo trial and normalize its run result."""
         cutoff = self._scenario.runtime_cutoff or 10
         seed = self._scenario.seed if seed is None else seed
         with TemporaryDirectory(prefix="acclingo-run-") as temp_dir:
             try:
-                command, solver_file, watcher_file, config_file = self.build_cmd(
+                command, solver_file, watcher_file, _config_file = self.build_cmd(
                     config,
                     instance,
                     seed,
@@ -143,11 +166,30 @@ class ClaspTAE(AbstractRunner):
             solver_output, runsolver_output, cutoff, self.par_factor
         )
 
-    def build_cmd(self, config, instance, seed, cutoff, temp_dir=None):
+    def build_cmd(
+        self,
+        config: Configuration | Mapping[str, Any],
+        instance: str | None,
+        seed: int,
+        cutoff: float,
+        temp_dir: str | Path | None = None,
+    ) -> tuple[list[str], str, str, str]:
+        """Build the isolated runsolver and solver command for one trial.
+
+        Args:
+            config: SMAC configuration or a configuration mapping.
+            instance: Instance path for the target solver.
+            seed: Solver random seed.
+            cutoff: Runtime limit in seconds.
+            temp_dir: Optional directory for temporary trial files.
+
+        Returns:
+            Command arguments and paths for solver output, runsolver log, and config file.
+        """
         tmp_dir = str(temp_dir) if temp_dir is not None else "."
 
-        solver_instance = instance
-        if instance.endswith(".gz"):
+        solver_instance = instance or ""
+        if instance is not None and instance.endswith(".gz"):
             compressed_instance = NamedTemporaryFile(
                 suffix=".lp",
                 prefix="instance-",
@@ -233,7 +275,16 @@ class ClaspTAE(AbstractRunner):
 
         return command, solver_file.name, watcher_file.name, config_file
 
-    def parse_parameters(self, params, prefix="--", separator="="):
+    def parse_parameters(
+        self,
+        params: list[Any],
+        prefix: str = "--",
+        separator: str = "=",
+    ) -> tuple[
+        dict[int, list[str]],
+        dict[int, str],
+        dict[str, set[str]],
+    ]:
         """parse parameters; syntax: -@[Thread]:{[component]:|S|F}*[param] [value]#
         globals parameters at thread-id 0
         Args:
@@ -245,9 +296,9 @@ class ClaspTAE(AbstractRunner):
             thread_to_solver:    thread-id to solver binary
             params_to_tags:      parameter name to smac like tags
         """
-        params_to_tags = {}
-        thread_to_params = {}
-        thread_to_solver = {}
+        params_to_tags: dict[str, set[str]] = {}
+        thread_to_params: dict[int, list[str]] = {}
+        thread_to_solver: dict[int, str] = {}
         parallel_thread_list = []
         threadIndex = 0
         while params:
@@ -286,7 +337,7 @@ class ClaspTAE(AbstractRunner):
                     if (
                         parameterName == "solver"
                     ):  # special filter for solver binary path
-                        thread_to_solver[threadIndex] = value
+                        thread_to_solver[threadIndex] = str(value)
                         continue
                     if parameterName == "prefix":
                         local_prefix = value

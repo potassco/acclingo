@@ -1,3 +1,5 @@
+from typing import Any
+
 from smac import Scenario
 from smac.runhistory.enumerations import StatusType
 
@@ -5,11 +7,21 @@ from acclingo.tae.clasp_tae import ClaspTAE
 
 
 class AsprinTAE(ClaspTAE):
-    def handle_misc_args(self, misc):
+    """Clingo target runner that requires an optimal or final asprin result."""
+
+    def handle_misc_args(self, misc: dict[str, Any]) -> None:
+        """Reject quality objective settings unsupported by AsprinTAE."""
         if self.run_obj != "runtime":
             raise ValueError("AsprinTAE only supports the 'runtime' objective")
 
-    def evaluate_result(self, solver_output, runsolver_output, cutoff, instance=None):
+    def evaluate_result(
+        self,
+        solver_output: str,
+        runsolver_output: str,
+        cutoff: float,
+        instance: str | None = None,
+    ) -> tuple[StatusType, float, float, float, dict[str, object]]:
+        """Convert a run into a timeout unless the solver reports an optimum."""
         result = super().evaluate_result(
             solver_output, runsolver_output, cutoff, instance
         )
@@ -29,7 +41,8 @@ class AsprinTAE(ClaspTAE):
         return result
 
 
-def create_runner(scenario: Scenario, options: dict):
+def create_runner(scenario: Scenario, options: dict[str, Any]) -> AsprinTAE:
+    """Create an AsprinTAE from shared and TAE-specific options."""
     return AsprinTAE(
         scenario,
         ta_bin=options["ta_bin"],
