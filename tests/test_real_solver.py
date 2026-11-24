@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from acclingo.real_solver import (
+from tests.real_solver import (
     SolverPrerequisiteError,
     resolve_real_solver_prerequisites,
 )

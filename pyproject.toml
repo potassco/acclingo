@@ -31,7 +31,7 @@ dev = [
 
 [tool.pytest.ini_options]
 addopts = "-ra"
-testpaths = ["acclingo"]
+testpaths = ["tests"]
 
 [tool.ruff]
 target-version = "py312"
@@ -43,7 +43,7 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests assert public exception and subprocess behavior rather than private implementation details.
-"acclingo/test_*.py" = ["B017"]
+"tests/test_*.py" = ["B017"]
 # This compatibility runner predates the modern runner interface and is kept behaviorally stable.
 "acclingo/tae/clasp_tae.py" = ["E402", "SIM115", "B007"]
 

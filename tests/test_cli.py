@@ -166,7 +166,9 @@ def test_cli_runs_selected_tae_with_default_smac_objective(
     instance.touch()
     bounds = tmp_path / "bounds.csv"
     bounds.write_text("fixture,200\n", encoding="utf-8")
-    runner_file = Path(__file__).resolve().parent / "tae" / filename
+    runner_file = (
+        Path(__file__).resolve().parents[1] / "acclingo" / "tae" / filename
+    )
     config_path = tmp_path / "run.yaml"
     tae_options = (
         f"  best_known: {bounds}\n  cost_function: deep\n"

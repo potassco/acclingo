@@ -158,7 +158,7 @@ clingo 5 and runsolver, then set:
 ```bash
 export ACCLINGO_CLINGO_BIN=/absolute/path/to/clingo
 export ACCLINGO_RUNSOLVER_BIN=/absolute/path/to/runsolver
-uv run pytest -q acclingo/test_real_solver.py
+uv run pytest -q tests/test_real_solver.py
 ```
 
 `ACCLINGO_CLINGO_BIN` may be omitted when `clingo` is on `PATH`; the same applies to

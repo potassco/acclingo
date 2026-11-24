@@ -71,7 +71,7 @@ def test_load_tae_class_rejects_missing_and_non_python_files(tmp_path):
 def test_load_tae_class_accepts_builtin_runner_files(
     tmp_path, filename, class_name, requires_bounds
 ):
-    runner_path = Path(__file__).resolve().parent / "tae" / filename
+    runner_path = Path(__file__).resolve().parents[1] / "acclingo" / "tae" / filename
     runner_class = cast(Callable[..., AbstractRunner], load_tae_class(runner_path))
     bounds = tmp_path / "bounds.csv"
     bounds.write_text("fixture-instance,100\n", encoding="utf-8")
@@ -104,5 +104,10 @@ def make_scenario(tmp_path):
 
 
 def test_load_tae_class_accepts_runner_template():
-    runner_path = Path(__file__).resolve().parent / "tae" / "template_tae.py"
+    runner_path = (
+        Path(__file__).resolve().parents[1]
+        / "acclingo"
+        / "tae"
+        / "template_tae.py"
+    )
     assert load_tae_class(runner_path).__name__ == "TemplateTAE"

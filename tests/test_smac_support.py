@@ -11,7 +11,7 @@ from acclingo.io.cmd_reader import CMDReader, RunConfiguration
 from acclingo.tae.clasp_opt_tae import ClaspOptTAE
 from acclingo.tae.clasp_tae import ClaspTAE
 
-TAE_DIRECTORY = Path(__file__).resolve().parent / "tae"
+TAE_DIRECTORY = Path(__file__).resolve().parents[1] / "acclingo" / "tae"
 RUNTIME_TAE = TAE_DIRECTORY / "clasp_tae.py"
 QUALITY_TAE = TAE_DIRECTORY / "clasp_opt_tae.py"
 
