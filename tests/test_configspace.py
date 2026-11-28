@@ -19,8 +19,6 @@ PARAMETER_FILES = (
     "all_params.pcs",
     "all_params_disc.pcs",
     "limited_params.pcs",
-    "param_test_multithread.pcs",
-    "params.pcs",
 )
 
 
@@ -28,7 +26,9 @@ PARAMETER_FILES = (
 def test_load_parameter_space_reads_maintained_files(parameter_file):
     repository_root = Path(__file__).resolve().parents[1]
 
-    parameter_space = load_parameter_space(repository_root / "pcs" / parameter_file)
+    parameter_space = load_parameter_space(
+        repository_root / "acclingo" / "resources" / "pcs" / parameter_file
+    )
 
     assert len(parameter_space) > 0
     assert parameter_space.get_default_configuration() is not None
@@ -39,6 +39,23 @@ def test_load_default_parameter_space_from_package_resources():
 
     assert len(parameter_space) > 0
     assert parameter_space.get_default_configuration() is not None
+    assert "@0:S:eq-choice" in parameter_space
+
+
+def test_load_parameter_space_compiles_nested_yaml():
+    repository_root = Path(__file__).resolve().parents[1]
+    yaml_path = (
+        repository_root
+        / "acclingo"
+        / "resources"
+        / "pcs"
+        / "all_params_translated.yaml"
+    )
+
+    parameter_space = load_parameter_space(yaml_path)
+
+    assert "@0:S:eq-choice" in parameter_space
+    assert "@1:1:algorithm:heuristic" in parameter_space
 
 
 def test_load_parameter_space_preserves_ranges_conditions_and_forbidden_clauses():

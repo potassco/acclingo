@@ -1,0 +1,733 @@
+# Translation of pcs/all_params.pcs into the nested parameter format.
+parameters:
+  learn-explicit:
+    scope: global
+    type: flag
+    default: "no"
+
+  sat-prepro:
+    scope: global
+    type: compound
+    components:
+      - name: algorithm
+        type: categorical
+        default: 2
+        choices:
+          0: []
+          1: &sat-prepro-arguments
+            - name: iterations
+              type: integer
+              range: [1, 50]
+              default: 10
+              log: true
+            - name: cutoff
+              type: integer
+              range: [1, 50]
+              default: 25
+              log: true
+            - name: timelimit
+              type: categorical
+              choices: [0]
+              default: 0
+            - name: max-frozen
+              type: integer
+              range: [0, 100]
+              default: 0
+          2: *sat-prepro-arguments
+          3: *sat-prepro-arguments
+
+  eq:
+    scope: global
+    type: integer
+    optional: "yes"
+    range: [1, 127]
+    default: 5
+    log: true
+    inactive: [0]
+
+  eq-dfs:
+    scope: global
+    type: flag
+    active_when:
+      eq:
+        range: [1, 127]
+    default: "no"
+
+  backprop:
+    scope: global
+    type: flag
+    default: "yes"
+
+  no-gamma:
+    scope: global
+    type: flag
+    default: "no"
+
+  trans-ext:
+    scope: global
+    type: categorical
+    choices: [all, choice, card, weight, integ, dynamic, "no"]
+    default: dynamic
+
+  solver:
+    scope: global
+    type: categorical
+    choices: [clasp3]
+    default: clasp3
+
+  configuration:
+    scope: local
+    type: categorical
+    choices: [auto, frumpy, jumpy, tweety, handy, crafty, trendy]
+    default: auto
+
+  partial-check:
+    scope: local
+    type: categorical
+    choices: [0, 10, 20, 30, 40, 50]
+    default: 0
+
+  loops:
+    scope: local
+    type: categorical
+    choices: [common, distinct, shared, "no"]
+    default: "no"
+
+  score-other:
+    scope: local
+    type: categorical
+    choices: ["no", loop, all]
+    default: loop
+
+  opt-strategy:
+    scope: local
+    type: compound
+    components:
+      - name: algorithm
+        type: categorical
+        default: bb
+        choices:
+          bb:
+            - name: mode
+              type: categorical
+              choices: [lin, hier, inc, dec]
+              default: lin
+          usc:
+            - name: mode
+              type: categorical
+              choices:
+                oll:
+                  - name: limit
+                    type: integer
+                    range: [0, 7]
+                    default: 1
+                one:
+                  - name: limit
+                    type: integer
+                    range: [0, 7]
+                    default: 1
+                pmres:
+                  - name: limit
+                    type: integer
+                    range: [0, 7]
+                    default: 1
+                k:
+                  - name: shrink
+                    type: integer
+                    range: [0, 1024]
+                    default: 0
+                  - name: cutoff
+                    type: integer
+                    range: [0, 7]
+                    default: 1
+
+  opt-usc-shrink:
+    scope: local
+    type: compound
+    active_when:
+      opt-strategy: [usc]
+    components:
+      - name: strategy
+        type: categorical
+        default: "no"
+        choices:
+          "no": []
+          lin: &usc-shrink-size
+            - name: size
+              type: integer
+              range: [0, 12]
+              default: 10
+          inv: *usc-shrink-size
+          bin: *usc-shrink-size
+          rgs: *usc-shrink-size
+          exp: *usc-shrink-size
+          min: *usc-shrink-size
+
+  opt-heuristic:
+    scope: local
+    type: categorical
+    choices: [0, 1, 2, 3]
+    default: 0
+
+  restart-on-model:
+    scope: local
+    type: flag
+    default: "no"
+
+  reset-restarts:
+    scope: local
+    type: categorical
+    choices: ["no", repeat, disable]
+    default: "no"
+
+  heuristic:
+    scope: local
+    type: compound
+    components:
+      - name: algorithm
+        type: categorical
+        default: Vsids
+        choices:
+          Berkmin:
+            - name: score
+              type: categorical
+              choices: [0, 128, 256, 512, 1024, 2048]
+              default: 0
+          Vmtf:
+            - name: factor
+              type: integer
+              range: [1, 128]
+              default: 8
+              log: true
+          Vsids:
+            - name: decay
+              type: categorical
+              choices: [75, 85, 92, 93, 94, 95, 96, 97, 98, 99]
+              default: 95
+          Unit: []
+          Domain:
+            - name: modification
+              type: categorical
+              choices: [level, pos, true, neg, false, init, factor]
+              default: level
+            - name: value
+              type: categorical
+              choices: [0, 1, 8, 24]
+              default: 0
+          None: []
+
+  vsids-progress:
+    scope: local
+    type: compound
+    active_when:
+      heuristic: [Vsids, Domain]
+    optional: "yes"
+    inactive: ["no"]
+    components:
+      - name: max-progress
+        type: integer
+        range: [80, 95]
+        default: 80
+      - name: target
+        type: integer
+        range: [1, 15]
+        default: 1
+      - name: delay
+        type: integer
+        range: [100, 30000]
+        default: 5000
+        log: true
+
+  init-moms:
+    scope: local
+    type: flag
+    default: "no"
+
+  nant:
+    scope: local
+    type: flag
+    default: "no"
+
+  sign-def:
+    scope: local
+    type: categorical
+    choices: [asp, pos, neg, rnd]
+    default: asp
+
+  sign-fix:
+    scope: local
+    type: flag
+    default: "no"
+
+  score-res:
+    scope: local
+    type: categorical
+    active_when:
+      heuristic: [Berkmin, Vmtf, Vsids, Domain]
+    choices: [min, set, multiset]
+    default: set
+
+  berk-huang:
+    scope: local
+    type: flag
+    active_when:
+      heuristic: [Berkmin]
+    default: "no"
+
+  vsids-acids:
+    scope: local
+    type: flag
+    active_when:
+      heuristic: [Vsids, Domain]
+    default: "no"
+
+  save-progress:
+    scope: local
+    type: integer
+    range: [0, 180]
+    default: 180
+
+  init-watches:
+    scope: local
+    type: categorical
+    choices: [rnd, first, least]
+    default: least
+
+  lookahead:
+    scope: local
+    type: compound
+    components:
+      - name: mode
+        type: categorical
+        default: "no"
+        choices:
+          "no": []
+          atom:
+            - name: depth
+              type: integer
+              range: [1, 2147483647]
+              default: 1
+              log: true
+          body:
+            - name: depth
+              type: integer
+              range: [1, 2147483647]
+              default: 1
+              log: true
+          hybrid:
+            - name: depth
+              type: integer
+              range: [1, 2147483647]
+              default: 1
+              log: true
+
+  rand-freq:
+    scope: local
+    type: categorical
+    choices: [0.0, 0.01, 0.02, 0.05, 0.1]
+    default: 0.0
+
+  restarts:
+    scope: local
+    type: compound
+    components:
+      - name: schedule
+        type: categorical
+        default: x
+        choices:
+          "no": []
+          F:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+          L:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+            - name: limit
+              optional: "yes"
+              type: integer
+              range: [1, 65535]
+              default: 1000
+              log: true
+          x:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+            - name: factor
+              type: float
+              range: [1.0, 2.0]
+              default: 1.5
+            - name: limit
+              optional: "yes"
+              type: integer
+              range: [1, 65535]
+              default: 1
+              log: true
+          +:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+            - name: increment
+              type: integer
+              range: [1, 65535]
+              default: 100
+              log: true
+            - name: limit
+              optional: "yes"
+              type: integer
+              range: [1, 65535]
+              default: 1
+              log: true
+          D:
+            - name: window
+              type: integer
+              range: [50, 1000]
+              default: 100
+              log: true
+            - name: factor
+              type: float
+              range: [0.5, 1.0]
+              default: 0.7
+            - name: slow-window
+              optional: "yes"
+              type: integer
+              range: [20, 127]
+              default: 32
+              log: true
+
+  local-restarts:
+    scope: local
+    type: flag
+    default: "no"
+
+  counter-restarts:
+    scope: local
+    type: compound
+    active_when:
+      restarts: [F, L, D, x, +]
+    components:
+      - name: rate
+        type: integer
+        range: [1, 127]
+        default: 3
+        log: true
+      - name: bump
+        type: integer
+        range: [10, 16384]
+        default: 10
+        log: true
+    inactive: ["no"]
+
+  block-restarts:
+    scope: local
+    type: compound
+    components:
+      - name: schedule
+        type: categorical
+        default: "0"
+        choices:
+          "0": []
+          "1000": &block-arguments
+            - name: factor
+              type: categorical
+              choices: [1.2, 1.4, 1.6, 1.8, 2.0]
+              default: 1.4
+            - name: delay
+              type: categorical
+              choices: [0, 5000, 10000]
+              default: 0
+          "2000": *block-arguments
+          "5000": *block-arguments
+          "7500": *block-arguments
+          "10000": *block-arguments
+
+  deletion:
+    scope: local
+    type: compound
+    components:
+      - name: algorithm
+        type: categorical
+        default: basic
+        choices:
+          "no": []
+          basic: &deletion-arguments
+            - name: fraction
+              type: integer
+              range: [10, 100]
+              default: 75
+            - name: score
+              type: categorical
+              choices: [activity, lbd, mixed]
+              default: activity
+          sort: *deletion-arguments
+          ipSort: *deletion-arguments
+          ipHeap: *deletion-arguments
+
+  del-init:
+    scope: local
+    type: compound
+    active_when:
+      deletion: [basic, sort, ipSort, ipHeap]
+    components:
+      - name: unit
+        type: float
+        range: [1.0, 50.0]
+        default: 3.0
+      - name: size
+        type: integer
+        range: [10, 1023]
+        default: 1023
+        log: true
+      - name: delay
+        type: integer
+        range: [500, 32767]
+        default: 9000
+
+  del-max:
+    scope: local
+    type: integer
+    active_when:
+      deletion: [basic, sort, ipSort, ipHeap]
+    range: [32767, 2147483647]
+    default: 250000
+
+  del-estimate:
+    scope: local
+    type: categorical
+    active_when:
+      deletion: [basic, sort, ipSort, ipHeap]
+    choices: [0, 1, 2, 3]
+    default: 0
+
+  del-on-restart:
+    scope: local
+    type: integer
+    active_when:
+      deletion: [basic, sort, ipSort, ipHeap]
+    range: [0, 50]
+    default: 0
+
+  del-glue:
+    scope: local
+    type: compound
+    active_when:
+      deletion: [basic, sort, ipSort, ipHeap]
+    components:
+      - name: size
+        type: integer
+        range: [0, 8]
+        default: 2
+      - name: mode
+        type: categorical
+        choices: [0, 1]
+        default: 0
+
+  del-cfl:
+    scope: local
+    type: compound
+    active_when:
+      deletion: [basic, sort, ipSort, ipHeap]
+    components:
+      - name: schedule
+        type: categorical
+        default: "no"
+        choices:
+          "no": []
+          F:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+          L:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+          x:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+            - name: factor
+              type: float
+              range: [1.0, 2.0]
+              default: 1.5
+            - name: limit
+              type: integer
+              range: [10, 65535]
+              default: 10
+              log: true
+          +:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+            - name: increment
+              type: integer
+              range: [1, 65535]
+              default: 100
+              log: true
+            - name: limit
+              type: integer
+              range: [10, 65535]
+              default: 10
+              log: true
+
+  del-grow:
+    scope: local
+    type: compound
+    active_when:
+      deletion: [basic, sort, ipSort, ipHeap]
+    optional: "yes"
+    inactive: [0]
+    components:
+      - name: grow-factor
+        type: float
+        range: [1.0, 5.0]
+        default: 1.1
+      - name: grow-size
+        type: float
+        range: [0.0, 100.0]
+        default: 20.0
+      - name: schedule
+        type: categorical
+        optional: "yes"
+        default: "+"
+        choices:
+          F:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+          L:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+          x:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+            - name: factor
+              type: float
+              range: [1.0, 2.0]
+              default: 1.5
+            - name: limit
+              optional: "yes"
+              type: integer
+              range: [10, 65535]
+              default: 10
+              log: true
+          +:
+            - name: base
+              type: integer
+              range: [1, 65535]
+              default: 128
+              log: true
+            - name: increment
+              type: integer
+              range: [1, 65535]
+              default: 100
+              log: true
+            - name: limit
+              optional: "yes"
+              type: integer
+              range: [10, 65535]
+              default: 10
+              log: true
+
+  strengthen:
+    scope: local
+    type: compound
+    components:
+      - name: mode
+        type: categorical
+        default: local
+        choices:
+          "no": []
+          local:
+            - name: targets
+              type: categorical
+              choices: [all, short, binary]
+              default: all
+            - name: recursive
+              type: categorical
+              choices: ["yes", "no"]
+              default: "yes"
+          recursive:
+            - name: targets
+              type: categorical
+              choices: [all, short, binary]
+              default: all
+            - name: recursive
+              type: categorical
+              choices: ["yes", "no"]
+              default: "yes"
+
+  otfs:
+    scope: local
+    type: categorical
+    choices: [0, 1, 2]
+    default: 2
+
+  update-lbd:
+    scope: local
+    type: compound
+    components:
+      - name: mode
+        type: categorical
+        default: "no"
+        choices:
+          "no": []
+          less:
+            - name: threshold
+              type: integer
+              range: [0, 30]
+              default: 0
+          glucose:
+            - name: threshold
+              type: integer
+              range: [0, 30]
+              default: 0
+          pseudo:
+            - name: threshold
+              type: integer
+              range: [0, 30]
+              default: 0
+
+  update-act:
+    scope: local
+    type: flag
+    default: "no"
+
+  reverse-arcs:
+    scope: local
+    type: categorical
+    choices: [0, 1, 2, 3]
+    default: 1
+
+  contraction:
+    scope: local
+    type: integer
+    optional: "yes"
+    range: [1, 1023]
+    default: 250
+    log: true
+    inactive: ["no"]

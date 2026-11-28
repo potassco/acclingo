@@ -99,22 +99,28 @@ def argstostring(name: str, args: dict[int, str]) -> str:
 
 
 def load_parameter_space(path: str | Path | None = None) -> ConfigurationSpace:
-    """Load a parameter space from a file or the packaged clingo 5 default.
+    """Load a nested YAML parameter space or a legacy PCS file.
 
     Args:
-        path: Optional parameter-space file. Uses the packaged default when omitted.
+        path: Optional parameter-space file. Uses the translated YAML default when omitted.
 
     Returns:
         The parsed configuration space.
     """
+    from acclingo.resources.parameter_space_translator import build_space
+
     if path is None:
         resource = resources.files("acclingo").joinpath(
-            "resources", "pcs", "all_params.pcs"
+            "resources", "pcs", "all_params_translated.yaml"
         )
-        with resource.open("r", encoding="utf-8") as parameter_file:
-            return read(parameter_file)
+        with resources.as_file(resource) as parameter_file:
+            return build_space(parameter_file)
 
-    with Path(path).open(encoding="utf-8") as parameter_file:
+    parameter_path = Path(path)
+    if parameter_path.suffix.lower() in {".yaml", ".yml"}:
+        return build_space(parameter_path)
+
+    with parameter_path.open(encoding="utf-8") as parameter_file:
         return read(parameter_file)
 
 
