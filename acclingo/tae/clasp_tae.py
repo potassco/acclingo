@@ -1,5 +1,6 @@
 import gzip
 import logging
+import shlex
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from subprocess import PIPE, Popen
@@ -124,7 +125,7 @@ class ClaspTAE(AbstractRunner):
         seed = self._scenario.seed if seed is None else seed
         with TemporaryDirectory(prefix="acclingo-run-") as temp_dir:
             try:
-                command, solver_file, watcher_file, _config_file = self.build_cmd(
+                command, solver_file, watcher_file = self.build_cmd(
                     config,
                     instance,
                     seed,
@@ -171,7 +172,7 @@ class ClaspTAE(AbstractRunner):
         seed: int,
         cutoff: float,
         temp_dir: str | Path | None = None,
-    ) -> tuple[list[str], str, str, str]:
+        ) -> tuple[list[str], str, str]:
         """Build the isolated runsolver and solver command for one trial.
 
         Args:
@@ -182,7 +183,7 @@ class ClaspTAE(AbstractRunner):
             temp_dir: Optional directory for temporary trial files.
 
         Returns:
-            Command arguments and paths for solver output, runsolver log, and config file.
+            Command arguments and paths for solver output and runsolver log.
         """
         tmp_dir = str(temp_dir) if temp_dir is not None else "."
 
@@ -199,54 +200,17 @@ class ClaspTAE(AbstractRunner):
             with gzip.open(instance, "rb") as source:
                 Path(solver_instance).write_bytes(source.read())
 
-        params = []
-        for name, value in config.items():
-            if value is not None:
-                params.extend((name, value))
-        thread_to_params, _, _ = self.parse_parameters(params)
-        thread_count = int(max(thread_to_params)) if thread_to_params else 0
+        parameter_string = self.parse_parameters(config)
 
-        config_file_handle = NamedTemporaryFile(
-            mode="w",
-            suffix=".tmp",
-            prefix="config-",
-            dir=tmp_dir,
-            delete=False,
-            encoding="utf-8",
-        )
-        config_file = config_file_handle.name
-        with config_file_handle:
-            for thread, thread_params in thread_to_params.items():
-                if thread == 0:
-                    continue
-
-                thread_config = "auto"
-                solver_params = []
-                for parameter in thread_params:
-                    if "--configuration" in parameter:
-                        thread_config = parameter.split("=", 1)[1]
-                    else:
-                        solver_params.append(parameter)
-                config_file_handle.write(
-                    f"{thread}({thread_config}): {' '.join(solver_params)}\n"
-                )
-
-        global_params = thread_to_params.get(0, [])
         solver_args = [self.ta_bin]
         if self.encoding:
             solver_args.append(self.encoding)
         solver_args.extend((solver_instance, "--seed", str(seed)))
-        solver_args.extend(global_params)
+        if parameter_string:
+            solver_args.extend(shlex.split(parameter_string))
         solver_args.append(f"--mode={self.mode}")
         solver_args.extend(self.extra_args)
-        solver_args.extend(
-            (
-                f"--configuration={config_file}",
-                "--quiet=2",
-                "--stats",
-                f"--parallel-mode={thread_count}",
-            )
-        )
+        solver_args.extend(("--quiet=2", "--stats",))
 
         watcher_file = NamedTemporaryFile(
             suffix=".log", prefix="watcher-", dir=tmp_dir, delete=False
@@ -271,215 +235,56 @@ class ClaspTAE(AbstractRunner):
             *solver_args,
         ]
 
-        return command, solver_file.name, watcher_file.name, config_file
+        return command, solver_file.name, watcher_file.name
 
     def parse_parameters(
         self,
-        params: list[Any],
-        prefix: str = "--",
-        separator: str = "=",
-    ) -> tuple[
-        dict[int, list[str]],
-        dict[int, str],
-        dict[str, set[str]],
-    ]:
-        """parse parameters; syntax: -@[Thread]:{[component]:|S|F}*[param] [value]#
-        globals parameters at thread-id 0
-        Args:
-            parameter : parameter list
-            prefix: of build parameters, e.g. "--" (can be overwritten by parameter file)
-            separator: of build parameters, e.g. "=" for --t=8 or " " for --t 8
-        Returns:
-            thread_to_params:    thread-id to list of parameters (0 -> global parameters)
-            thread_to_solver:    thread-id to solver binary
-            params_to_tags:      parameter name to smac like tags
-        """
-        params_to_tags: dict[str, set[str]] = {}
-        thread_to_params: dict[int, list[str]] = {}
-        thread_to_solver: dict[int, str] = {}
-        parallel_thread_list = []
-        threadIndex = 0
-        while params:
-            localParam: dict[str, Any] = {}
-            local_prefix = prefix
-            local_separator = separator
-            value = ""
-            option = ""
-            backupparams = []
-            while params != []:
-                head = params.pop(0)
-                value = str(params.pop(0)).replace("'", "")
-                if "solver" not in head:
-                    value = value.replace("__", ",")
-                value_is_int = False
-                try:
-                    value = int(value)
-                    value = str(value)
-                    value_is_int = True
-                except ValueError:
-                    value_is_int = False
-                if not value_is_int:
-                    try:
-                        value = round(
-                            float(value), 4
-                        )  # some solvers have problems with E notation, e.g. 6,37E8
-                        value = str(value)
-                    except ValueError:
-                        pass
-                if head.startswith("@" + str(threadIndex)):
-                    option = head[3:]
-                    optionSplits = option.split(":")
-                    parameterName = (
-                        optionSplits.pop()
-                    )  # last item in list = parameterName
-                    if (
-                        parameterName == "solver"
-                    ):  # special filter for solver binary path
-                        thread_to_solver[threadIndex] = str(value)
-                        continue
-                    if parameterName == "prefix":
-                        local_prefix = value
-                        continue
-                    if parameterName == "separator":
-                        if (
-                            value == "W"
-                        ):  # parameter with only whitespaces is not allowed by SMAC
-                            value = " "
-                        local_separator = value
-                        continue
-                    if len(optionSplits) > 0:  # composed multi parameter
-                        skip = False
-                        flag = False
-                        component = -1
-                        if params_to_tags.get(parameterName) is None:
-                            params_to_tags[parameterName] = set()
-                        for opt in optionSplits:
-                            if opt == "F":  # Flag
-                                flag = True
-                                continue
-                            if opt == "S":  # skip
-                                skip = True
-                                continue
-                            try:
-                                component = int(opt)
-                            except ValueError:
-                                params_to_tags[parameterName].add(opt)
-                        if skip:
-                            continue
-                        if flag and value == "no":
-                            continue  # won't be passed to solver
-                        if flag and value == "yes":
-                            value = ""
-                        if component != -1:
-                            if localParam.get(parameterName) is None:
-                                localParam[parameterName] = {}
-                            localParam[parameterName][component] = value
-                        else:
-                            localParam[parameterName] = value
-                        tags = params_to_tags[parameterName]
-                        if "ITERATIVE" in tags:
-                            parallel_thread_list.append(threadIndex)
-                    else:
-                        localParam[option] = value
-                else:
-                    backupparams.append(head)  # keep unhandled
-                    backupparams.append(value)
-            params = backupparams
-            if not (len(localParam) == 0 and threadIndex > 0):
-                thread_to_params[threadIndex] = self.__dic_to_flat_list(
-                    localParam, local_prefix, local_separator
-                )
-            threadIndex += 1
-        # print(thread_to_params)
-        self.__join_multi_threading_solver(
-            thread_to_params, thread_to_solver, params_to_tags, parallel_thread_list
-        )
-        return thread_to_params, thread_to_solver, params_to_tags
+        config: Mapping[str, Any],
+    ) -> str:
+        """Convert a configuration mapping into a clingo option string."""
 
-    def __join_multi_threading_solver(
-        self, thread_to_params, thread_to_solver, params_to_tags, parallel_thread_list
-    ):
-        """
-        join all multi threading solvers and increase their thread argument
-        Args:
-            thread_to_params:    thread-id to list of parameters (0 -> global parameters)
-            thread_to_solver:    thread-id to solver binary
-            params_to_tags:      parameter name to smac like tags
-            parallel_thread_list: list of threadindexes of parallel solvers
-        """
-        handled_solvers = []
-        for parallel_thread in parallel_thread_list:
-            try:
-                solver = thread_to_solver[parallel_thread]
-            except KeyError:
+        values_by_name: dict[str, dict[int, str]] = {}
+
+        for name, raw_value in config.items():
+            if raw_value is None:
                 continue
-            params = thread_to_params[parallel_thread]
-            dup_dict = {
-                thread: candidate == solver
-                for thread, candidate in thread_to_solver.items()
-            }
-            dups = 0
-            index = 1
-            # remove all duplicates
-            for thread, dup in dup_dict.items():
-                if dup:
-                    dups += 1
-                    thread_to_solver.pop(thread)
-                    thread_to_params.pop(thread)
-                    index += 1
 
-            # modify configuration, resp. threading parameter
-            for par_index in range(0, len(params), 2):  # pair (parameter_name, value)
-                parameter_name = params[par_index]
-                value = params[par_index + 1]
-                tags_minus = params_to_tags.get(
-                    parameter_name[1:]
-                )  # parameter has already prefix attached :-(
-                tags_minus_minus = params_to_tags.get("--" + parameter_name[2:])
-                if (tags_minus and "ITERATIVE" in tags_minus) or (
-                    tags_minus_minus and "ITERATIVE" in tags_minus_minus
-                ):
-                    # TODO: if a parameter name is used more than once (can happen by using several solver),
-                    #      the parameter tag mapping is not unique -> not proper handled right now
-                    value = dups  # assumption: number of threads is an integer
-                    params[par_index + 1] = str(value)
-            handled_solvers.append(solver)
-            thread_to_solver[parallel_thread] = solver
-            thread_to_params[parallel_thread] = params
+            name = str(name)
+            value = str(raw_value).replace("'", "")
+            value = value.replace("__", ",")
 
-    def __sorted_dict_values(self, adict):
-        keys = list(adict.keys())
-        keys.sort()
-        return map(adict.get, keys)
+            parts = name.split(":")
+            parameter_name = parts[-1]
 
-    def __dic_to_flat_list(self, adict, prefix, separator):
-        """
-        convert dictionary to flat parameter list
-        Args:
-            adict: dictionary : head -> value
-            prefix: prefix of parameter head, e.g. "--"
-        """
-        allP = []
-        for k, v in adict.items():
-            if type(v) is dict:
-                vsort = self.__sorted_dict_values(v)
-                sortedvalues = ",".join(vsort)
-                if separator == " ":
-                    allP.append(prefix + k)
-                    allP.append(sortedvalues)
-                else:
-                    allP.append(prefix + k + separator + sortedvalues)
+            if len(parts) >= 2 and parts[1] in {"F", "S"}:
+                if parts[1] == "S":
+                    continue
+                if value == "no":
+                    parameter_name = f"no-{parameter_name}"
+                    value = ""
+                elif value == "yes":
+                    value = ""
+                position = 1
+            elif len(parts) >= 2 and parts[1].isdigit():
+                position = int(parts[1])
             else:
-                if type(v) is list:
-                    allP.extend(v)
-                else:
-                    if v == "":  # flag handling
-                        allP.append(prefix + k)
-                    else:
-                        if separator == " ":
-                            allP.append(prefix + k)
-                            allP.append(v)
-                        else:
-                            allP.append(prefix + k + separator + v)
+                position = 1
 
-        return allP
+            if parameter_name == "solver":
+                continue
+
+            if parameter_name not in values_by_name:
+                values_by_name[parameter_name] = {}
+
+            values_by_name[parameter_name][position] = value
+
+        options: list[str] = []
+        for parameter_name, values in values_by_name.items():
+            sorted_values = [values[position] for position in sorted(values)]
+            joined = ",".join(sorted_values)
+            if joined == "":
+                options.append(f"--{parameter_name}")
+            else:
+                options.append(f"--{parameter_name}={joined}")
+
+        return " ".join(options)

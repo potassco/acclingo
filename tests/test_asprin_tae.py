@@ -53,7 +53,7 @@ def test_asprin_optimum_is_success_and_extra_args_reach_command(tmp_path, monkey
         cutoff=10,
         instance="fixture-instance",
     )
-    command, solver_file, watcher_file, config_file = runner.build_cmd(
+    command, solver_file, watcher_file = runner.build_cmd(
         {"@0:solver": "clasp3", "@1:F:backprop": "yes"},
         "fixture-instance",
         seed=3,
@@ -62,5 +62,5 @@ def test_asprin_optimum_is_success_and_extra_args_reach_command(tmp_path, monkey
 
     assert result[:4] == (StatusType.SUCCESS, 2.0, 2.0, 1.8)
     assert "--asprin-mode=optN" in command
-    for path in (solver_file, watcher_file, config_file):
+    for path in (solver_file, watcher_file):
         Path(path).unlink(missing_ok=True)

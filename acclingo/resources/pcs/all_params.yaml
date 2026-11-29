@@ -69,12 +69,6 @@ parameters:
     choices: [all, choice, card, weight, integ, dynamic, "no"]
     default: dynamic
 
-  solver:
-    scope: global
-    type: categorical
-    choices: [clasp3]
-    default: clasp3
-
   configuration:
     scope: local
     type: categorical

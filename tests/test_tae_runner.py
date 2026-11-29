@@ -86,6 +86,54 @@ def test_abort_and_crash_have_distinct_failure_reasons():
     assert aborted[4]["failure_reason"] != crashed[4]["failure_reason"]
 
 
+def make_clasp_tae(tmp_path: Path) -> ClaspTAE:
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    return ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
+
+
+def test_parse_parameters_returns_parameter_string(tmp_path):
+    runner = make_clasp_tae(tmp_path)
+
+    parameter_string = runner.parse_parameters(
+        {
+            "@0:F:backprop": "yes",
+            "@0:F:sign": "no",
+            "@0:S:deleted": "yes",
+            "@0:1:TAG:restarts": "x",
+            "@0:2:restarts": 100,
+            "@0:unused": None,
+        }
+    )
+
+    assert parameter_string == "--backprop --no-sign --restarts=x,100"
+
+
+def test_parse_parameters_formats_ordinary_values(tmp_path):
+    runner = make_clasp_tae(tmp_path)
+
+    parameter_string = runner.parse_parameters({"@0:option": "value"})
+
+    assert parameter_string == "--option=value"
+
+
+def test_parse_parameters_ignores_threads_and_solver_entries(tmp_path):
+    runner = make_clasp_tae(tmp_path)
+
+    parameter_string = runner.parse_parameters(
+        {"@0:solver": "clasp", "@1:F:local-restarts": "yes"}
+    )
+
+    assert parameter_string == "--local-restarts"
+
+
 def test_clasp_tae_uses_modern_runner_and_keeps_resource_limits(monkeypatch, tmp_path):
     parameter_space = ConfigurationSpace()
     parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
@@ -105,7 +153,7 @@ def test_clasp_tae_uses_modern_runner_and_keeps_resource_limits(monkeypatch, tmp
     )
     monkeypatch.chdir(tmp_path)
 
-    command, solver_file, watcher_file, config_file = runner.build_cmd(
+    command, solver_file, watcher_file = runner.build_cmd(
         {"@0:solver": "clingo", "@0:F:backprop": "yes", "@1:F:local-restarts": "yes"},
         "fixture-instance",
         seed=3,
@@ -116,7 +164,7 @@ def test_clasp_tae_uses_modern_runner_and_keeps_resource_limits(monkeypatch, tmp
     assert isinstance(command, list)
     assert command[command.index("-C") + 1] == "6"
     assert command[command.index("-M") + 1] == "512"
-    for path in (solver_file, watcher_file, config_file):
+    for path in (solver_file, watcher_file):
         Path(path).unlink(missing_ok=True)
 
 
@@ -138,7 +186,6 @@ def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
     )
     solver_file = tmp_path / "solver.out"
     watcher_file = tmp_path / "runsolver.out"
-    config_file = tmp_path / "config.tmp"
     monkeypatch.setattr(
         runner,
         "build_cmd",
@@ -146,7 +193,6 @@ def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
             "command",
             str(solver_file),
             str(watcher_file),
-            str(config_file),
         ),
     )
 
@@ -210,7 +256,7 @@ def test_build_cmd_uses_argv_and_isolated_files(tmp_path, monkeypatch):
     assert "$(echo unsafe)" in first[0]
     assert len({first[1], first[2], second[1], second[2]}) == 4
 
-    for path in (first[1], first[2], first[3], second[1], second[2], second[3]):
+    for path in (first[1], first[2], second[1], second[2]):
         Path(path).unlink(missing_ok=True)
 
 
