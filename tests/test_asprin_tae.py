@@ -53,7 +53,7 @@ def test_asprin_optimum_is_success_and_extra_args_reach_command(tmp_path, monkey
         cutoff=10,
         instance="fixture-instance",
     )
-    command, solver_file, watcher_file = runner.build_cmd(
+    command, solver_file, watcher_file = runner._build_cmd(
         {"@0:solver": "clasp3", "@1:F:backprop": "yes"},
         "fixture-instance",
         seed=3,

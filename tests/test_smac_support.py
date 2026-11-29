@@ -424,7 +424,7 @@ def test_quality_runner_resolves_paths_at_initialization(tmp_path, monkeypatch, 
     other_directory = tmp_path / "other"
     other_directory.mkdir()
     monkeypatch.chdir(other_directory)
-    command, _, _ = runner.build_cmd(
+    command, _, _ = runner._build_cmd(
         {}, "one.lp", seed=1, cutoff=1, temp_dir=tmp_path
     )
     assert str(encoding_path.resolve()) in command

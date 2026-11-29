@@ -153,7 +153,7 @@ def test_clasp_tae_uses_modern_runner_and_keeps_resource_limits(monkeypatch, tmp
     )
     monkeypatch.chdir(tmp_path)
 
-    command, solver_file, watcher_file = runner.build_cmd(
+    command, solver_file, watcher_file = runner._build_cmd(
         {"@0:solver": "clingo", "@0:F:backprop": "yes", "@1:F:local-restarts": "yes"},
         "fixture-instance",
         seed=3,
@@ -188,7 +188,7 @@ def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
     watcher_file = tmp_path / "runsolver.out"
     monkeypatch.setattr(
         runner,
-        "build_cmd",
+        "_build_cmd",
         lambda *args, **kwargs: (
             "command",
             str(solver_file),
@@ -221,6 +221,276 @@ def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
     assert result[4]["exit_code"] == 10
 
 
+def test_run_returns_crashed_when_runsolver_output_is_missing(monkeypatch, tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        par_factor=5,
+    )
+
+    class Process:
+        def __init__(self, command, **kwargs):
+            self.command = command
+
+        def communicate(self):
+            watcher_index = self.command.index("-w")
+            Path(self.command[watcher_index + 1]).unlink()
+            return "", "runsolver did not produce a log"
+
+    monkeypatch.setattr(
+        "acclingo.tae.clasp_tae.Popen", Process
+    )
+
+    result = runner.run(config={}, instance="fixture-instance", seed=3)
+
+    assert result[0] is StatusType.CRASHED
+    assert result[1:] == (50.0, 10.0, 0.0, {
+        "failure_reason": "execution_error",
+        "error_type": "FileNotFoundError",
+        "error": "runsolver output file not found",
+        "stderr": "runsolver did not produce a log",
+    })
+
+
+def test_run_returns_crashed_when_solver_output_is_missing(monkeypatch, tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        par_factor=5,
+    )
+
+    class Process:
+        def __init__(self, command, **kwargs):
+            self.command = command
+
+        def communicate(self):
+            solver_index = self.command.index("-o")
+            Path(self.command[solver_index + 1]).unlink()
+            return "", "solver did not produce output"
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", Process)
+
+    result = runner.run(config={}, instance="fixture-instance", seed=3)
+
+    assert result[0] is StatusType.CRASHED
+    assert result[1:4] == (50.0, 10.0, 0.0)
+    assert result[4] == {
+        "failure_reason": "execution_error",
+        "error_type": "FileNotFoundError",
+        "error": "solver output file not found",
+        "stderr": "solver did not produce output",
+    }
+
+
+def test_run_returns_crashed_when_process_launch_fails(monkeypatch, tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="missing-solver",
+        runsolver_bin="missing-runsolver",
+        par_factor=5,
+    )
+
+    def fail_launch(*args, **kwargs):
+        raise FileNotFoundError("missing-runsolver executable")
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", fail_launch)
+
+    result = runner.run(config={}, instance="fixture-instance", seed=3)
+
+    assert result == (
+        StatusType.CRASHED,
+        50.0,
+        10.0,
+        0.0,
+        {
+            "failure_reason": "execution_error",
+            "error_type": "FileNotFoundError",
+            "error": "missing-runsolver executable",
+        },
+    )
+
+
+def test_run_returns_crashed_when_output_is_invalid_utf8(monkeypatch, tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        par_factor=5,
+    )
+
+    class Process:
+        def __init__(self, command, **kwargs):
+            watcher_index = command.index("-w")
+            solver_index = command.index("-o")
+            self.watcher_file = Path(command[watcher_index + 1])
+            self.solver_file = Path(command[solver_index + 1])
+
+        def communicate(self):
+            self.watcher_file.write_text(
+                "runsolver_walltime: 1.000\nrunsolver_cputime: 1.000\n",
+                encoding="utf-8",
+            )
+            self.solver_file.write_bytes(b"\xff")
+            return "", "invalid solver output"
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", Process)
+
+    result = runner.run(config={}, instance="fixture-instance", seed=3)
+
+    assert result[0] is StatusType.CRASHED
+    assert result[1:4] == (50.0, 10.0, 0.0)
+    assert result[4]["failure_reason"] == "execution_error"
+    assert result[4]["error_type"] == "UnicodeDecodeError"
+    assert result[4]["stderr"] == "invalid solver output"
+
+
+def test_run_returns_crashed_when_process_communication_fails(monkeypatch, tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        par_factor=5,
+    )
+
+    class Process:
+        def communicate(self):
+            raise OSError("process communication failed")
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", lambda *args, **kwargs: Process())
+
+    result = runner.run(config={}, instance="fixture-instance", seed=3)
+
+    assert result == (
+        StatusType.CRASHED,
+        50.0,
+        10.0,
+        0.0,
+        {
+            "failure_reason": "execution_error",
+            "error_type": "OSError",
+            "error": "process communication failed",
+        },
+    )
+
+
+def test_run_returns_crashed_when_process_communication_raises_runtime_error(
+    monkeypatch, tmp_path
+):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        par_factor=5,
+    )
+
+    class Process:
+        def communicate(self):
+            raise RuntimeError("communication unavailable")
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", lambda *args, **kwargs: Process())
+
+    result = runner.run(config={}, instance="fixture-instance", seed=3)
+
+    assert result[0] is StatusType.CRASHED
+    assert result[4] == {
+        "failure_reason": "execution_error",
+        "error_type": "RuntimeError",
+        "error": "communication unavailable",
+    }
+
+
+def test_run_normalizes_byte_stderr_and_bounds_it(monkeypatch, tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        par_factor=5,
+    )
+
+    class Process:
+        def __init__(self, command, **kwargs):
+            watcher_index = command.index("-w")
+            Path(command[watcher_index + 1]).unlink()
+
+        def communicate(self):
+            return "", b"stderr-" + (b"x" * 5000)
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", Process)
+
+    result = runner.run(config={}, instance="fixture-instance", seed=3)
+
+    assert result[0] is StatusType.CRASHED
+    stderr = result[4]["stderr"]
+    assert isinstance(stderr, str)
+    assert len(stderr) == 4096
+    assert stderr == "stderr-" + ("x" * 4089)
+
+
 def test_build_cmd_uses_argv_and_isolated_files(tmp_path, monkeypatch):
     parameter_space = ConfigurationSpace()
     parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
@@ -241,10 +511,10 @@ def test_build_cmd_uses_argv_and_isolated_files(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     configuration = {"@0:F:backprop": "yes"}
-    first = runner.build_cmd(
+    first = runner._build_cmd(
         configuration, "instance name;echo unsafe.lp", seed=3, cutoff=6
     )
-    second = runner.build_cmd(
+    second = runner._build_cmd(
         configuration, "instance name;echo unsafe.lp", seed=3, cutoff=6
     )
 
