@@ -1,6 +1,5 @@
 import gzip
 import logging
-import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from subprocess import PIPE, Popen
@@ -25,8 +24,6 @@ from acclingo.tae.runtime import evaluate_run_result
 
 __author__ = "Marius Lindauer"
 __license__ = "3-clause BSD"
-
-float_regex = r"[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
 
 
 class ClaspTAE(AbstractRunner):
@@ -486,134 +483,3 @@ class ClaspTAE(AbstractRunner):
                             allP.append(prefix + k + separator + v)
 
         return allP
-
-    def parse_output(self, fn, exit_code):
-        """
-        Parse a results file to extract the run's status (SUCCESS/CRASHED/etc) and other optional results.
-
-        Args:
-            fn: a name to the file containing clasp stdout.
-            exit_code : exit code of target algorithm
-        Returns:
-            dictionary with at least the keys:
-            ta_status, ta_quality, clingo_runtime
-        """
-        self.logger.debug(f"reading solver results from {fn}")
-        with open(fn) as fp:
-            data = str(fp.read())
-
-        ta_status = None
-        ta_quality = None
-
-        match = None
-
-        for match in re.finditer(r"Optimization: ([0-9]+)", data):
-            pass
-
-        if match:
-            ta_quality = int(match.group(1))
-
-        if (
-            re.search("UNSATISFIABLE", data)
-            or re.search("SATISFIABLE", data)
-            or re.search("OPTIMUM FOUND", data)
-        ):
-            ta_status = StatusType.SUCCESS
-        elif re.search("s UNKNOWN", data) or re.search("INDETERMINATE", data):
-            ta_status = StatusType.TIMEOUT
-
-        runtime_match = re.search(r"Time[ ]*:[ ]*(\d+\.\d+)s", data)
-        clingo_runtime = runtime_match.group(1) if runtime_match else None
-
-        other_output = self.parse_extra_solver_data(data)
-
-        data_dict = {
-            "ta_status": ta_status,
-            "ta_quality": ta_quality,
-            "clingo_runtime": clingo_runtime,
-        }
-        data_dict.update(other_output)
-
-        return data_dict
-
-    def parse_extra_solver_data(self, data):
-        """
-        Use this function to parse extra data from the output of the solver
-        It is also possible to overwrite the data from the regular parse_output function
-
-        this has to return a dictionary
-        """
-        return {}
-
-    def read_runsolver_output(self, watcher_fn: str):
-        """
-        reads self._watcher_file,
-        extracts runtime
-        and returns if memout or timeout found
-
-        Arguments
-        ---------
-        watcher_fn: str
-            watcher output file of runsolver
-
-        Returns
-        -------
-        A dictionary with at least the following keys:
-        ta_status, ta_runtime, ta_exit_code
-
-        """
-
-        ta_status = StatusType.CRASHED
-        ta_runtime = None
-        ta_exit_code = None
-
-        self.logger.debug(f"Reading runsolver output from {watcher_fn}")
-        with open(watcher_fn) as fp:
-            data = str(fp.read())
-
-        if re.search("runsolver_max_cpu_time_exceeded", data) or re.search(
-            "Maximum CPU time exceeded", data
-        ):
-            ta_status = StatusType.TIMEOUT
-
-        if re.search("runsolver_max_memory_limit_exceeded", data) or re.search(
-            "Maximum VSize exceeded", data
-        ):
-            ta_status = StatusType.TIMEOUT
-
-        cpu_pattern1 = re.compile(f"^runsolver_cputime: ({float_regex})", re.MULTILINE)
-        cpu_match1 = re.search(cpu_pattern1, data)
-
-        cpu_pattern2 = re.compile(f"^CPU time \\(s\\): ({float_regex})", re.MULTILINE)
-        cpu_match2 = re.search(cpu_pattern2, data)
-
-        if cpu_match1:
-            ta_runtime = float(cpu_match1.group(1))
-        if cpu_match2:
-            ta_runtime = float(cpu_match2.group(1))
-
-        exitcode_pattern = re.compile("Child status: ([0-9]+)")
-        exitcode_match = re.search(exitcode_pattern, data)
-
-        if exitcode_match:
-            ta_exit_code = int(exitcode_match.group(1))
-
-        other_output = self.parse_extra_runsolver_data(data)
-
-        data_dict = {
-            "ta_status": ta_status,
-            "ta_runtime": ta_runtime,
-            "ta_exit_code": ta_exit_code,
-        }
-        data_dict.update(other_output)
-
-        return data_dict
-
-    def parse_extra_runsolver_data(self, data):
-        """
-        Use this function to parse extra data from the output of the runsolver
-        It is also possible to overwrite the data from the regular parse_output function
-
-        this has to return a dictionary
-        """
-        return {}
