@@ -111,7 +111,7 @@ def load_parameter_space(path: str | Path | None = None) -> ConfigurationSpace:
 
     if path is None:
         resource = resources.files("acclingo").joinpath(
-            "resources", "pcs", "all_params_translated.yaml"
+            "resources", "pcs", "all_params.yaml"
         )
         with resources.as_file(resource) as parameter_file:
             return build_space(parameter_file)

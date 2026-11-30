@@ -49,7 +49,7 @@ def test_load_parameter_space_compiles_nested_yaml():
         / "acclingo"
         / "resources"
         / "pcs"
-        / "all_params_translated.yaml"
+        / "all_params.yaml"
     )
 
     parameter_space = load_parameter_space(yaml_path)
@@ -59,7 +59,10 @@ def test_load_parameter_space_compiles_nested_yaml():
 
 
 def test_load_parameter_space_preserves_ranges_conditions_and_forbidden_clauses():
-    parameter_space = load_parameter_space(Path("pcs/all_params.pcs"))
+    repository_root = Path(__file__).resolve().parents[1]
+    parameter_space = load_parameter_space(
+        repository_root / "acclingo" / "resources" / "pcs" / "all_params.pcs"
+    )
 
     sat_prepro_iterations = cast(
         UniformIntegerHyperparameter,
