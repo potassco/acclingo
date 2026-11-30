@@ -1,6 +1,7 @@
 import gzip
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
@@ -316,18 +317,18 @@ def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
         ),
     )
 
-    class Process:
-        def communicate(self):
-            solver_file.write_text("SATISFIABLE\nTime : 2.50s\n", encoding="utf-8")
-            watcher_file.write_text(
-                "runsolver_walltime: 2.500\nrunsolver_cputime: 2.000\nChild status: 10\n",
-                encoding="utf-8",
-            )
-            return "", ""
+    captured = {}
 
-    monkeypatch.setattr(
-        "acclingo.tae.clasp_tae.Popen", lambda *args, **kwargs: Process()
-    )
+    def fake_run(command, **kwargs):
+        captured["kwargs"] = kwargs
+        solver_file.write_text("SATISFIABLE\nTime : 2.50s\n", encoding="utf-8")
+        watcher_file.write_text(
+            "runsolver_walltime: 2.500\nrunsolver_cputime: 2.000\nChild status: 10\n",
+            encoding="utf-8",
+        )
+        return SimpleNamespace(returncode=1, stdout="", stderr="")
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
 
     result = runner.run(
         config={},
@@ -339,6 +340,11 @@ def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
 
     assert result[:4] == (StatusType.SUCCESS, 2.5, 2.5, 2.0)
     assert result[4]["exit_code"] == 10
+    assert captured["kwargs"] == {
+        "capture_output": True,
+        "text": True,
+        "check": False,
+    }
 
 
 def test_run_returns_crashed_when_runsolver_output_is_missing(monkeypatch, tmp_path):
@@ -358,16 +364,12 @@ def test_run_returns_crashed_when_runsolver_output_is_missing(monkeypatch, tmp_p
         par_factor=5,
     )
 
-    class Process:
-        def __init__(self, command, **kwargs):
-            self.command = command
+    def fake_run(command, **kwargs):
+        watcher_index = command.index("-w")
+        Path(command[watcher_index + 1]).unlink()
+        return SimpleNamespace(stderr="runsolver did not produce a log")
 
-        def communicate(self):
-            watcher_index = self.command.index("-w")
-            Path(self.command[watcher_index + 1]).unlink()
-            return "", "runsolver did not produce a log"
-
-    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", Process)
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
 
     result = runner.run(config={}, instance="fixture-instance", seed=3)
 
@@ -402,16 +404,12 @@ def test_run_returns_crashed_when_solver_output_is_missing(monkeypatch, tmp_path
         par_factor=5,
     )
 
-    class Process:
-        def __init__(self, command, **kwargs):
-            self.command = command
+    def fake_run(command, **kwargs):
+        solver_index = command.index("-o")
+        Path(command[solver_index + 1]).unlink()
+        return SimpleNamespace(stderr="solver did not produce output")
 
-        def communicate(self):
-            solver_index = self.command.index("-o")
-            Path(self.command[solver_index + 1]).unlink()
-            return "", "solver did not produce output"
-
-    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", Process)
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
 
     result = runner.run(config={}, instance="fixture-instance", seed=3)
 
@@ -445,7 +443,7 @@ def test_run_returns_crashed_when_process_launch_fails(monkeypatch, tmp_path):
     def fail_launch(*args, **kwargs):
         raise FileNotFoundError("missing-runsolver executable")
 
-    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", fail_launch)
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fail_launch)
 
     result = runner.run(config={}, instance="fixture-instance", seed=3)
 
@@ -479,22 +477,19 @@ def test_run_returns_crashed_when_output_is_invalid_utf8(monkeypatch, tmp_path):
         par_factor=5,
     )
 
-    class Process:
-        def __init__(self, command, **kwargs):
-            watcher_index = command.index("-w")
-            solver_index = command.index("-o")
-            self.watcher_file = Path(command[watcher_index + 1])
-            self.solver_file = Path(command[solver_index + 1])
+    def fake_run(command, **kwargs):
+        watcher_index = command.index("-w")
+        solver_index = command.index("-o")
+        watcher_file = Path(command[watcher_index + 1])
+        solver_file = Path(command[solver_index + 1])
+        watcher_file.write_text(
+            "runsolver_walltime: 1.000\nrunsolver_cputime: 1.000\n",
+            encoding="utf-8",
+        )
+        solver_file.write_bytes(b"\xff")
+        return SimpleNamespace(stderr="invalid solver output")
 
-        def communicate(self):
-            self.watcher_file.write_text(
-                "runsolver_walltime: 1.000\nrunsolver_cputime: 1.000\n",
-                encoding="utf-8",
-            )
-            self.solver_file.write_bytes(b"\xff")
-            return "", "invalid solver output"
-
-    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", Process)
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
 
     result = runner.run(config={}, instance="fixture-instance", seed=3)
 
@@ -522,13 +517,10 @@ def test_run_returns_crashed_when_process_communication_fails(monkeypatch, tmp_p
         par_factor=5,
     )
 
-    class Process:
-        def communicate(self):
-            raise OSError("process communication failed")
+    def fail_run(*args, **kwargs):
+        raise OSError("process communication failed")
 
-    monkeypatch.setattr(
-        "acclingo.tae.clasp_tae.Popen", lambda *args, **kwargs: Process()
-    )
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fail_run)
 
     result = runner.run(config={}, instance="fixture-instance", seed=3)
 
@@ -564,13 +556,10 @@ def test_run_returns_crashed_when_process_communication_raises_runtime_error(
         par_factor=5,
     )
 
-    class Process:
-        def communicate(self):
-            raise RuntimeError("communication unavailable")
+    def fail_run(*args, **kwargs):
+        raise RuntimeError("communication unavailable")
 
-    monkeypatch.setattr(
-        "acclingo.tae.clasp_tae.Popen", lambda *args, **kwargs: Process()
-    )
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fail_run)
 
     result = runner.run(config={}, instance="fixture-instance", seed=3)
 
@@ -599,15 +588,12 @@ def test_run_normalizes_byte_stderr_and_bounds_it(monkeypatch, tmp_path):
         par_factor=5,
     )
 
-    class Process:
-        def __init__(self, command, **kwargs):
-            watcher_index = command.index("-w")
-            Path(command[watcher_index + 1]).unlink()
+    def fake_run(command, **kwargs):
+        watcher_index = command.index("-w")
+        Path(command[watcher_index + 1]).unlink()
+        return SimpleNamespace(stderr=b"stderr-" + (b"x" * 5000))
 
-        def communicate(self):
-            return "", b"stderr-" + (b"x" * 5000)
-
-    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", Process)
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
 
     result = runner.run(config={}, instance="fixture-instance", seed=3)
 
@@ -681,28 +667,25 @@ def test_run_supports_compressed_instance_and_cleans_run_directory(
 
     captured = {}
 
-    class Process:
-        def __init__(self, command, **kwargs):
-            captured["command"] = command
-            captured["kwargs"] = kwargs
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        watcher = command[command.index("-w") + 1]
+        solver = command[command.index("-o") + 1]
+        seed_index = command.index("--seed")
+        instance_arg = command[seed_index - 1]
+        captured["paths"] = (watcher, solver)
+        captured["instance_arg"] = instance_arg
+        captured["instance_content"] = Path(instance_arg).read_bytes()
+        Path(watcher).write_text(
+            "runsolver_walltime: 1.000\nrunsolver_cputime: 0.900\n"
+            "Child status: 10\n",
+            encoding="utf-8",
+        )
+        Path(solver).write_text("SATISFIABLE\nTime : 1.00s\n", encoding="utf-8")
+        return SimpleNamespace(stderr="")
 
-        def communicate(self):
-            watcher = captured["command"][captured["command"].index("-w") + 1]
-            solver = captured["command"][captured["command"].index("-o") + 1]
-            seed_index = captured["command"].index("--seed")
-            instance_arg = captured["command"][seed_index - 1]
-            captured["paths"] = (watcher, solver)
-            captured["instance_arg"] = instance_arg
-            captured["instance_content"] = Path(instance_arg).read_bytes()
-            Path(watcher).write_text(
-                "runsolver_walltime: 1.000\nrunsolver_cputime: 0.900\n"
-                "Child status: 10\n",
-                encoding="utf-8",
-            )
-            Path(solver).write_text("SATISFIABLE\nTime : 1.00s\n", encoding="utf-8")
-            return "", ""
-
-    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", Process)
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
     result = runner.run(
         config={"@0:F:backprop": "yes"},
         instance=str(compressed),

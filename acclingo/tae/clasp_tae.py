@@ -2,9 +2,9 @@ import gzip
 import logging
 import math
 import shlex
+import subprocess
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from subprocess import PIPE, Popen
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any
 
@@ -203,14 +203,13 @@ class ClaspTAE(AbstractRunner):
                     cutoff,
                     temp_dir=temp_dir,
                 )
-                process = Popen(
-                    command,
-                    stdout=PIPE,
-                    stderr=PIPE,
-                    universal_newlines=True,
-                )
                 try:
-                    communicated = process.communicate()
+                    process = subprocess.run(
+                        command,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
                 except Exception as error:
                     stderr = self._normalize_stderr(getattr(error, "stderr", ""))
                     return self._execution_error_result(
@@ -220,9 +219,7 @@ class ClaspTAE(AbstractRunner):
                         stderr,
                     )
 
-                stderr = ""
-                if isinstance(communicated, tuple):
-                    stderr = self._normalize_stderr(communicated[1])
+                stderr = self._normalize_stderr(process.stderr)
 
                 solver_path = Path(solver_file)
                 watcher_path = Path(watcher_file)
@@ -311,12 +308,7 @@ class ClaspTAE(AbstractRunner):
             solver_args.extend(shlex.split(parameter_string))
         solver_args.append(f"--mode={self.mode}")
         solver_args.extend(self.extra_args)
-        solver_args.extend(
-            (
-                "--quiet=2",
-                "--stats",
-            )
-        )
+        solver_args.extend(("--quiet=2", "--stats",))
 
         watcher_file = NamedTemporaryFile(
             suffix=".log", prefix="watcher-", dir=tmp_dir, delete=False
