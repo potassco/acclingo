@@ -1,7 +1,6 @@
 import gzip
 import logging
 import math
-import shlex
 import subprocess
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -298,14 +297,11 @@ class ClaspTAE(AbstractRunner):
             with gzip.open(instance, "rb") as source:
                 Path(solver_instance).write_bytes(source.read())
 
-        parameter_string = self.parse_parameters(config)
-
         solver_args = [self.ta_bin]
         if self.encoding:
             solver_args.append(self.encoding)
         solver_args.extend((solver_instance, "--seed", str(seed)))
-        if parameter_string:
-            solver_args.extend(shlex.split(parameter_string))
+        solver_args.extend(self.parse_parameters(config))
         solver_args.append(f"--mode={self.mode}")
         solver_args.extend(self.extra_args)
         solver_args.extend(("--quiet=2", "--stats",))
@@ -338,11 +334,8 @@ class ClaspTAE(AbstractRunner):
     def parse_parameters(
         self,
         config: Mapping[str, Any],
-    ) -> str:
-        """Convert a configuration mapping into a clingo option string.
-
-        This assumes parameter values are well formed and do not require escaping.
-        """
+    ) -> list[str]:
+        """Convert a configuration mapping into clingo option arguments, one per item."""
 
         values_by_name: dict[str, dict[int, str]] = {}
 
@@ -388,4 +381,4 @@ class ClaspTAE(AbstractRunner):
             else:
                 options.append(f"--{parameter_name}={joined}")
 
-        return " ".join(options)
+        return options

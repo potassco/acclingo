@@ -220,10 +220,10 @@ def make_clasp_tae(tmp_path: Path) -> ClaspTAE:
     return ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
 
 
-def test_parse_parameters_returns_parameter_string(tmp_path):
+def test_parse_parameters_returns_parameter_arguments(tmp_path):
     runner = make_clasp_tae(tmp_path)
 
-    parameter_string = runner.parse_parameters(
+    parameter_arguments = runner.parse_parameters(
         {
             "@0:F:backprop": "yes",
             "@0:F:sign": "no",
@@ -234,25 +234,61 @@ def test_parse_parameters_returns_parameter_string(tmp_path):
         }
     )
 
-    assert parameter_string == "--backprop --no-sign --restarts=x,100"
+    assert parameter_arguments == ["--backprop", "--no-sign", "--restarts=x,100"]
 
 
 def test_parse_parameters_formats_ordinary_values(tmp_path):
     runner = make_clasp_tae(tmp_path)
 
-    parameter_string = runner.parse_parameters({"@0:option": "value"})
+    parameter_arguments = runner.parse_parameters({"@0:option": "value"})
 
-    assert parameter_string == "--option=value"
+    assert parameter_arguments == ["--option=value"]
 
 
 def test_parse_parameters_ignores_threads_and_solver_entries(tmp_path):
     runner = make_clasp_tae(tmp_path)
 
-    parameter_string = runner.parse_parameters(
+    parameter_arguments = runner.parse_parameters(
         {"@0:solver": "clasp", "@1:F:local-restarts": "yes"}
     )
 
-    assert parameter_string == "--local-restarts"
+    assert parameter_arguments == ["--local-restarts"]
+
+
+def test_run_passes_configuration_values_as_discrete_arguments(
+    monkeypatch, tmp_path
+):
+    runner = make_clasp_tae(tmp_path)
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        return SimpleNamespace(stderr="")
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
+
+    runner.run(
+        config={
+            "@0:spaced": "a b",
+            "@0:separator": "x;echo unsafe",
+            "@0:substitution": "$(echo unsafe)",
+            "@0:quoted": 'say "hi"',
+        },
+        instance="fixture-instance",
+        seed=3,
+    )
+
+    command = captured["command"]
+    seed_index = command.index("--seed")
+    mode_index = command.index("--mode=clingo")
+    assert command[seed_index + 2 : mode_index] == [
+        "--spaced=a b",
+        "--separator=x;echo unsafe",
+        "--substitution=$(echo unsafe)",
+        '--quoted=say "hi"',
+    ]
+    assert "shell" not in captured["kwargs"]
 
 
 def test_clasp_tae_uses_modern_runner_and_keeps_resource_limits(monkeypatch, tmp_path):
