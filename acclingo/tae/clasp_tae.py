@@ -1,5 +1,6 @@
 import gzip
 import logging
+import math
 import shlex
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -53,10 +54,15 @@ class ClaspTAE(AbstractRunner):
         """
         super().__init__(scenario)
 
+        memlimit, par_factor, cutoff = self._validate_resource_limits(
+            scenario, memlimit, par_factor
+        )
+
         self.ta_bin = ta_bin
         self.runsolver_bin = runsolver_bin
         self.memlimit = memlimit
-        self.par_factor = par_factor
+        self.par_factor = float(par_factor)
+        self.cutoff = float(cutoff)
         self.encoding = ""
 
         self.mode = "clingo"
@@ -87,6 +93,37 @@ class ClaspTAE(AbstractRunner):
             self.mode = misc["mode"]
 
         self.handle_misc_args(misc)
+
+    @staticmethod
+    def _validate_resource_limits(
+        scenario: Scenario,
+        memlimit: int,
+        par_factor: float,
+    ) -> tuple[int, float, float]:
+        """Validate and normalize resource-limit settings."""
+        if isinstance(memlimit, bool) or not isinstance(memlimit, int):
+            raise TypeError("memlimit must be an integer")
+        if memlimit <= 0:
+            raise ValueError("memlimit must be greater than zero")
+
+        if isinstance(par_factor, bool) or not isinstance(par_factor, (int, float)):
+            raise TypeError("par_factor must be a number")
+        if not math.isfinite(par_factor):
+            raise ValueError("par_factor must be finite")
+        if par_factor < 1:
+            raise ValueError("par_factor must be at least 1")
+
+        cutoff = scenario.runtime_cutoff
+        if cutoff is None:
+            cutoff = 10
+        if isinstance(cutoff, bool) or not isinstance(cutoff, (int, float)):
+            raise TypeError("runtime_cutoff must be a number")
+        if not math.isfinite(cutoff):
+            raise ValueError("runtime_cutoff must be finite")
+        if cutoff <= 0:
+            raise ValueError("runtime_cutoff must be greater than zero")
+
+        return memlimit, float(par_factor), float(cutoff)
 
     def submit_trial(self, trial_info: TrialInfo) -> None:
         """Execute and queue one target trial."""
@@ -154,7 +191,7 @@ class ClaspTAE(AbstractRunner):
         additional_info: dict[str, Any] | None = None,
     ) -> RunnerResult:
         """Execute one clingo trial and normalize its run result."""
-        cutoff = self._scenario.runtime_cutoff or 10
+        cutoff = self.cutoff
         seed = self._scenario.seed if seed is None else seed
         with TemporaryDirectory(prefix="acclingo-run-") as temp_dir:
             stderr = ""
@@ -236,7 +273,7 @@ class ClaspTAE(AbstractRunner):
         seed: int,
         cutoff: float,
         temp_dir: str | Path | None = None,
-        ) -> tuple[list[str], str, str]:
+    ) -> tuple[list[str], str, str]:
         """Build the isolated runsolver and solver command for one trial.
 
         Args:
@@ -274,7 +311,12 @@ class ClaspTAE(AbstractRunner):
             solver_args.extend(shlex.split(parameter_string))
         solver_args.append(f"--mode={self.mode}")
         solver_args.extend(self.extra_args)
-        solver_args.extend(("--quiet=2", "--stats",))
+        solver_args.extend(
+            (
+                "--quiet=2",
+                "--stats",
+            )
+        )
 
         watcher_file = NamedTemporaryFile(
             suffix=".log", prefix="watcher-", dir=tmp_dir, delete=False

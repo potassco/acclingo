@@ -1,6 +1,8 @@
 import gzip
+import math
 from pathlib import Path
 
+import pytest
 from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
 from smac import Scenario
 from smac.runhistory.enumerations import StatusType
@@ -84,6 +86,124 @@ def test_abort_and_crash_have_distinct_failure_reasons():
     assert crashed[0] is StatusType.CRASHED
     assert crashed[4]["failure_reason"] == "missing_solver_result"
     assert aborted[4]["failure_reason"] != crashed[4]["failure_reason"]
+
+
+@pytest.mark.parametrize("memlimit", [0, -1])
+def test_clasp_tae_rejects_nonpositive_memory_limit(tmp_path, memlimit):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+
+    with pytest.raises(ValueError, match="memlimit"):
+        ClaspTAE(
+            scenario,
+            ta_bin="clingo",
+            runsolver_bin="runsolver",
+            memlimit=memlimit,
+        )
+
+
+@pytest.mark.parametrize("memlimit", [True, 512.0, "512", math.inf, math.nan])
+def test_clasp_tae_rejects_invalid_memory_limit_types(tmp_path, memlimit):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+
+    with pytest.raises(TypeError, match="memlimit"):
+        ClaspTAE(
+            scenario,
+            ta_bin="clingo",
+            runsolver_bin="runsolver",
+            memlimit=memlimit,
+        )
+
+
+@pytest.mark.parametrize("par_factor", [True, "5", None, math.inf, math.nan])
+def test_clasp_tae_rejects_invalid_penalty_factor_types(tmp_path, par_factor):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+
+    with pytest.raises((TypeError, ValueError), match="par_factor"):
+        ClaspTAE(
+            scenario,
+            ta_bin="clingo",
+            runsolver_bin="runsolver",
+            par_factor=par_factor,
+        )
+
+
+@pytest.mark.parametrize("par_factor", [0, -1, 0.5])
+def test_clasp_tae_rejects_penalty_factor_below_one(tmp_path, par_factor):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+
+    with pytest.raises(ValueError, match="par_factor"):
+        ClaspTAE(
+            scenario,
+            ta_bin="clingo",
+            runsolver_bin="runsolver",
+            par_factor=par_factor,
+        )
+
+
+@pytest.mark.parametrize("cutoff", [0, -1, math.inf, math.nan, True, "10"])
+def test_clasp_tae_rejects_invalid_scenario_cutoff(tmp_path, cutoff):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    object.__setattr__(scenario, "runtime_cutoff", cutoff)
+
+    with pytest.raises((TypeError, ValueError), match="runtime_cutoff"):
+        ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
+
+
+def test_clasp_tae_defaults_missing_scenario_cutoff(tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    object.__setattr__(scenario, "runtime_cutoff", None)
+
+    runner = ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
+
+    assert runner.cutoff == 10.0
 
 
 def make_clasp_tae(tmp_path: Path) -> ClaspTAE:
@@ -247,19 +367,22 @@ def test_run_returns_crashed_when_runsolver_output_is_missing(monkeypatch, tmp_p
             Path(self.command[watcher_index + 1]).unlink()
             return "", "runsolver did not produce a log"
 
-    monkeypatch.setattr(
-        "acclingo.tae.clasp_tae.Popen", Process
-    )
+    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", Process)
 
     result = runner.run(config={}, instance="fixture-instance", seed=3)
 
     assert result[0] is StatusType.CRASHED
-    assert result[1:] == (50.0, 10.0, 0.0, {
-        "failure_reason": "execution_error",
-        "error_type": "FileNotFoundError",
-        "error": "runsolver output file not found",
-        "stderr": "runsolver did not produce a log",
-    })
+    assert result[1:] == (
+        50.0,
+        10.0,
+        0.0,
+        {
+            "failure_reason": "execution_error",
+            "error_type": "FileNotFoundError",
+            "error": "runsolver output file not found",
+            "stderr": "runsolver did not produce a log",
+        },
+    )
 
 
 def test_run_returns_crashed_when_solver_output_is_missing(monkeypatch, tmp_path):
@@ -403,7 +526,9 @@ def test_run_returns_crashed_when_process_communication_fails(monkeypatch, tmp_p
         def communicate(self):
             raise OSError("process communication failed")
 
-    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", lambda *args, **kwargs: Process())
+    monkeypatch.setattr(
+        "acclingo.tae.clasp_tae.Popen", lambda *args, **kwargs: Process()
+    )
 
     result = runner.run(config={}, instance="fixture-instance", seed=3)
 
@@ -443,7 +568,9 @@ def test_run_returns_crashed_when_process_communication_raises_runtime_error(
         def communicate(self):
             raise RuntimeError("communication unavailable")
 
-    monkeypatch.setattr("acclingo.tae.clasp_tae.Popen", lambda *args, **kwargs: Process())
+    monkeypatch.setattr(
+        "acclingo.tae.clasp_tae.Popen", lambda *args, **kwargs: Process()
+    )
 
     result = runner.run(config={}, instance="fixture-instance", seed=3)
 
