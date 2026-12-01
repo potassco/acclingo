@@ -1,6 +1,7 @@
 import gzip
 import logging
 import math
+import shutil
 import subprocess
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -286,16 +287,14 @@ class ClaspTAE(AbstractRunner):
 
         solver_instance = instance or ""
         if instance is not None and instance.endswith(".gz"):
-            compressed_instance = NamedTemporaryFile(
+            with NamedTemporaryFile(
                 suffix=".lp",
                 prefix="instance-",
                 dir=tmp_dir,
                 delete=False,
-            )
-            compressed_instance.close()
-            solver_instance = compressed_instance.name
-            with gzip.open(instance, "rb") as source:
-                Path(solver_instance).write_bytes(source.read())
+            ) as target, gzip.open(instance, "rb") as source:
+                shutil.copyfileobj(source, target)
+            solver_instance = target.name
 
         solver_args = [self.ta_bin]
         if self.encoding:

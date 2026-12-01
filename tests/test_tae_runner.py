@@ -1,5 +1,6 @@
 import gzip
 import math
+import tracemalloc
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -736,5 +737,77 @@ def test_run_supports_compressed_instance_and_cleans_run_directory(
     assert captured["instance_content"] == b"a :- not b.\n"
     assert not str(instance_arg).endswith(".gz")
     assert Path(instance_arg).name.startswith("instance-")
+    assert not Path(instance_arg).exists()
     for path in captured["paths"]:
         assert not Path(path).exists()
+
+
+def _raise_os_error(command):
+    raise OSError("runsolver not executable")
+
+
+def _skip_solver_log(command):
+    Path(command[command.index("-o") + 1]).unlink()
+    return SimpleNamespace(stderr="")
+
+
+@pytest.mark.parametrize("failure", [_raise_os_error, _skip_solver_log])
+def test_failed_trial_cleans_up_decompressed_instance(
+    tmp_path, monkeypatch, failure
+):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
+    compressed = tmp_path / "fixture.lp.gz"
+    with gzip.open(compressed, "wb") as output:
+        output.write(b"a :- not b.\n")
+
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["instance_arg"] = command[command.index("--seed") - 1]
+        return failure(command)
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
+    result = runner.run(config={}, instance=str(compressed), seed=3)
+
+    assert result[0] is StatusType.CRASHED
+    assert Path(captured["instance_arg"]).name.startswith("instance-")
+    assert not Path(captured["instance_arg"]).exists()
+
+
+def test_compressed_instance_is_streamed_with_bounded_memory(tmp_path):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
+    payload_size = 16 * 1024 * 1024
+    line = b"a :- not b.\n"
+    payload = line * (payload_size // len(line))
+    compressed = tmp_path / "large.lp.gz"
+    with gzip.open(compressed, "wb") as output:
+        output.write(payload)
+
+    tracemalloc.start()
+    try:
+        command, _, _ = runner._build_cmd(
+            {}, str(compressed), seed=1, cutoff=10, temp_dir=tmp_path
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < payload_size // 4
+    instance_arg = command[command.index("--seed") - 1]
+    assert Path(instance_arg).read_bytes() == payload
