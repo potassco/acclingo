@@ -45,6 +45,8 @@ Set `tae.class` to a Python file containing exactly one top-level class, which m
 
 The class is instantiated with `scenario` and the keyword arguments `ta_bin`, `runsolver_bin`, `memlimit`, `par_factor`, and `misc`. `misc` contains the other values from the YAML `tae` mapping unchanged. Each runner is responsible for interpreting its options; the shipped runners resolve `encoding` and `best_known` paths from the working directory and expand `~` when initialized. A runner may inherit the constructor and SMAC integration from `ClaspTAE`, or implement the runner interface and constructor itself. See `template_tae.py` for a starting point.
 
+`ClaspTAE.run()` returns solver-level failures as `CRASHED` results; any exception it raises stops the optimization. A subclass that overrides `run()` bypasses this, so SMAC records its exceptions as `CRASHED` trials.
+
 For example, a file with a single custom class can inherit the runtime runner:
 
 ```python

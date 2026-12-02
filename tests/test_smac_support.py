@@ -1,6 +1,7 @@
 import logging
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from ConfigSpace import Configuration, ConfigurationSpace, UniformIntegerHyperparameter
@@ -8,8 +9,10 @@ from smac import AlgorithmConfigurationFacade, Scenario
 from smac.runhistory.enumerations import StatusType
 
 from acclingo.io.cmd_reader import CMDReader, RunConfiguration
+from acclingo.tae.asprin_tae import AsprinTAE
 from acclingo.tae.clasp_opt_tae import ClaspOptTAE
 from acclingo.tae.clasp_tae import ClaspTAE
+from acclingo.tae.errors import FatalTAEError
 
 TAE_DIRECTORY = Path(__file__).resolve().parents[1] / "acclingo" / "tae"
 RUNTIME_TAE = TAE_DIRECTORY / "clasp_tae.py"
@@ -699,3 +702,80 @@ def test_facade_runs_clasp_abstract_runner_and_returns_incumbent(monkeypatch, tm
 
     assert isinstance(incumbent, Configuration)
     assert output_directory.is_dir()
+
+
+def _runtime_scenario(tmp_path, n_trials):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    return Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        seed=17,
+        walltime_limit=30,
+        n_trials=n_trials,
+        # SMAC's default inf crash cost breaks surrogate training; the production value is deferred.
+        crash_cost=100.0,
+        output_directory=tmp_path / "smac-output",
+    )
+
+
+def _build_runner(runner_class, scenario, tmp_path):
+    misc = {}
+    if runner_class is ClaspOptTAE:
+        bounds = tmp_path / "bounds.csv"
+        bounds.write_text("fixture-instance,1\n", encoding="utf-8")
+        misc = {"best_known": str(bounds)}
+    return runner_class(
+        scenario, ta_bin="clingo", runsolver_bin="runsolver", misc=misc
+    )
+
+
+@pytest.mark.parametrize("runner_class", [ClaspTAE, ClaspOptTAE, AsprinTAE])
+def test_fatal_tae_error_stops_optimization_without_recording_crash(
+    monkeypatch, tmp_path, runner_class
+):
+    scenario = _runtime_scenario(tmp_path, n_trials=5)
+    runner = _build_runner(runner_class, scenario, tmp_path)
+
+    def missing_runsolver(command, **kwargs):
+        return SimpleNamespace(
+            returncode=127, stderr="setsid: failed to execute runsolver"
+        )
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", missing_runsolver)
+    facade = AlgorithmConfigurationFacade(
+        scenario, target_function=runner, overwrite=True
+    )
+
+    with pytest.raises(FatalTAEError, match="failed to execute runsolver"):
+        facade.optimize()
+    assert StatusType.CRASHED not in {
+        value.status for value in facade.runhistory.values()
+    }
+
+
+def test_solver_crash_is_recorded_and_optimization_continues(monkeypatch, tmp_path):
+    scenario = _runtime_scenario(tmp_path, n_trials=3)
+    runner = _build_runner(ClaspTAE, scenario, tmp_path)
+    solver_outputs = iter(["", "SATISFIABLE\n", "SATISFIABLE\n"])
+
+    def crash_then_solve(command, **kwargs):
+        Path(command[command.index("-o") + 1]).write_text(
+            next(solver_outputs), encoding="utf-8"
+        )
+        Path(command[command.index("-w") + 1]).write_text(
+            "runsolver_walltime: 1.000\nrunsolver_cputime: 1.000\n",
+            encoding="utf-8",
+        )
+        return SimpleNamespace(stderr="")
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", crash_then_solve)
+    facade = AlgorithmConfigurationFacade(
+        scenario, target_function=runner, overwrite=True
+    )
+
+    facade.optimize()
+
+    statuses = [value.status for value in facade.runhistory.values()]
+    assert statuses == [StatusType.CRASHED, StatusType.SUCCESS, StatusType.SUCCESS]

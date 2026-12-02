@@ -22,6 +22,7 @@ type RunnerResult = tuple[
     dict[str, object],
 ]
 
+from acclingo.tae.errors import FatalTAEError
 from acclingo.tae.runtime import evaluate_run_result
 
 __author__ = "Marius Lindauer"
@@ -88,6 +89,7 @@ class ClaspTAE(AbstractRunner):
         ):
             raise ValueError("extra_args must be a list of strings")
         self.logger = logging.getLogger(__name__)
+        self._fatal_error: Exception | None = None
 
         if "mode" in misc:
             self.mode = misc["mode"]
@@ -126,8 +128,12 @@ class ClaspTAE(AbstractRunner):
         return memlimit, float(par_factor), float(cutoff)
 
     def submit_trial(self, trial_info: TrialInfo) -> None:
-        """Execute and queue one target trial."""
-        self._results_queue.append(self.run_wrapper(trial_info))
+        """Execute and queue one target trial; re-raise errors that escaped run()."""
+        self._fatal_error = None
+        result = self.run_wrapper(trial_info)
+        if self._fatal_error is not None:
+            raise self._fatal_error
+        self._results_queue.append(result)
 
     def iter_results(self) -> Iterator[tuple[TrialInfo, TrialValue]]:
         """Return and clear results currently queued by SMAC."""
@@ -146,30 +152,6 @@ class ClaspTAE(AbstractRunner):
         if isinstance(stderr, str):
             return stderr[:4096]
         return ""
-
-    def _execution_error_result(
-        self,
-        cutoff: float,
-        error_type: str,
-        error: str,
-        stderr: str = "",
-    ) -> RunnerResult:
-        """Create a SMAC result for a failure while executing a trial."""
-        additional_info: dict[str, object] = {
-            "failure_reason": "execution_error",
-            "error_type": error_type,
-            "error": error,
-        }
-        normalized_stderr = self._normalize_stderr(stderr)
-        if normalized_stderr:
-            additional_info["stderr"] = normalized_stderr
-        return (
-            StatusType.CRASHED,
-            cutoff * self.par_factor,
-            cutoff,
-            0.0,
-            additional_info,
-        )
 
     def is_running(self) -> bool:
         """Report whether asynchronous trial execution is active."""
@@ -190,66 +172,57 @@ class ClaspTAE(AbstractRunner):
         seed: int | None = None,
         additional_info: dict[str, Any] | None = None,
     ) -> RunnerResult:
+        """Execute one clingo trial; any raised error is fatal to the optimization."""
+        try:
+            return self._run_trial(config, instance, seed)
+        except Exception as error:
+            # SMAC's run_wrapper converts this into CRASHED; submit_trial re-raises it.
+            self._fatal_error = error
+            raise
+
+    def _run_trial(
+        self,
+        config: Configuration | Mapping[str, Any],
+        instance: str | None,
+        seed: int | None,
+    ) -> RunnerResult:
         """Execute one clingo trial and normalize its run result."""
         cutoff = self.cutoff
         seed = self._scenario.seed if seed is None else seed
         with TemporaryDirectory(prefix="acclingo-run-") as temp_dir:
-            stderr = ""
+            command, solver_file, watcher_file = self._build_cmd(
+                config, instance, seed, cutoff, temp_dir=temp_dir
+            )
+            process = subprocess.run(
+                command, capture_output=True, text=True, check=False
+            )
+            stderr = self._normalize_stderr(process.stderr)
+
+            # The log file is pre-created, so runsolver that never started leaves it empty.
+            runsolver_output = Path(watcher_file).read_text(encoding="utf-8")
+            if not runsolver_output:
+                raise FatalTAEError(f"runsolver did not start; stderr: {stderr}")
+
             try:
-                command, solver_file, watcher_file = self._build_cmd(
-                    config,
-                    instance,
-                    seed,
+                solver_output = Path(solver_file).read_text(encoding="utf-8")
+            except UnicodeDecodeError as error:
+                additional_info: dict[str, object] = {
+                    "failure_reason": "execution_error",
+                    "error_type": type(error).__name__,
+                    "error": str(error),
+                }
+                if stderr:
+                    additional_info["stderr"] = stderr
+                return (
+                    StatusType.CRASHED,
+                    cutoff * self.par_factor,
                     cutoff,
-                    temp_dir=temp_dir,
+                    0.0,
+                    additional_info,
                 )
-                try:
-                    process = subprocess.run(
-                        command,
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
-                except Exception as error:
-                    stderr = self._normalize_stderr(getattr(error, "stderr", ""))
-                    return self._execution_error_result(
-                        cutoff,
-                        type(error).__name__,
-                        str(error),
-                        stderr,
-                    )
-
-                stderr = self._normalize_stderr(process.stderr)
-
-                solver_path = Path(solver_file)
-                watcher_path = Path(watcher_file)
-                if not solver_path.is_file():
-                    return self._execution_error_result(
-                        cutoff,
-                        "FileNotFoundError",
-                        "solver output file not found",
-                        stderr,
-                    )
-                if not watcher_path.is_file():
-                    return self._execution_error_result(
-                        cutoff,
-                        "FileNotFoundError",
-                        "runsolver output file not found",
-                        stderr,
-                    )
-
-                solver_output = solver_path.read_text(encoding="utf-8")
-                runsolver_output = watcher_path.read_text(encoding="utf-8")
-                return self.evaluate_result(
-                    solver_output, runsolver_output, cutoff, instance
-                )
-            except (OSError, UnicodeDecodeError) as error:
-                return self._execution_error_result(
-                    cutoff,
-                    type(error).__name__,
-                    str(error),
-                    stderr,
-                )
+            return self.evaluate_result(
+                solver_output, runsolver_output, cutoff, instance
+            )
 
     def evaluate_result(
         self,
@@ -287,13 +260,18 @@ class ClaspTAE(AbstractRunner):
 
         solver_instance = instance or ""
         if instance is not None and instance.endswith(".gz"):
-            with NamedTemporaryFile(
-                suffix=".lp",
-                prefix="instance-",
-                dir=tmp_dir,
-                delete=False,
-            ) as target, gzip.open(instance, "rb") as source:
-                shutil.copyfileobj(source, target)
+            try:
+                with NamedTemporaryFile(
+                    suffix=".lp",
+                    prefix="instance-",
+                    dir=tmp_dir,
+                    delete=False,
+                ) as target, gzip.open(instance, "rb") as source:
+                    shutil.copyfileobj(source, target)
+            except (OSError, EOFError) as error:
+                raise FatalTAEError(
+                    f"cannot decompress instance {instance}: {error}"
+                ) from error
             solver_instance = target.name
 
         solver_args = [self.ta_bin]

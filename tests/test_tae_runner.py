@@ -1,3 +1,4 @@
+import contextlib
 import gzip
 import math
 import tracemalloc
@@ -7,10 +8,12 @@ from types import SimpleNamespace
 import pytest
 from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
 from smac import Scenario
+from smac.runhistory.dataclasses import TrialInfo
 from smac.runhistory.enumerations import StatusType
 from smac.runner.abstract_runner import AbstractRunner
 
 from acclingo.tae.clasp_tae import ClaspTAE
+from acclingo.tae.errors import FatalTAEError
 from acclingo.tae.runtime import evaluate_run_result
 
 
@@ -265,6 +268,9 @@ def test_run_passes_configuration_values_as_discrete_arguments(
     def fake_run(command, **kwargs):
         captured["command"] = command
         captured["kwargs"] = kwargs
+        Path(command[command.index("-w") + 1]).write_text(
+            "runsolver_walltime: 1.000\n", encoding="utf-8"
+        )
         return SimpleNamespace(stderr="")
 
     monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
@@ -384,7 +390,7 @@ def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
     }
 
 
-def test_run_returns_crashed_when_runsolver_output_is_missing(monkeypatch, tmp_path):
+def test_run_raises_fatal_error_when_runsolver_does_not_start(monkeypatch, tmp_path):
     parameter_space = ConfigurationSpace()
     parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
     scenario = Scenario(
@@ -397,104 +403,51 @@ def test_run_returns_crashed_when_runsolver_output_is_missing(monkeypatch, tmp_p
     runner = ClaspTAE(
         scenario,
         ta_bin="clingo",
-        runsolver_bin="runsolver",
-        par_factor=5,
-    )
-
-    def fake_run(command, **kwargs):
-        watcher_index = command.index("-w")
-        Path(command[watcher_index + 1]).unlink()
-        return SimpleNamespace(stderr="runsolver did not produce a log")
-
-    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
-
-    result = runner.run(config={}, instance="fixture-instance", seed=3)
-
-    assert result[0] is StatusType.CRASHED
-    assert result[1:] == (
-        50.0,
-        10.0,
-        0.0,
-        {
-            "failure_reason": "execution_error",
-            "error_type": "FileNotFoundError",
-            "error": "runsolver output file not found",
-            "stderr": "runsolver did not produce a log",
-        },
-    )
-
-
-def test_run_returns_crashed_when_solver_output_is_missing(monkeypatch, tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
-    runner = ClaspTAE(
-        scenario,
-        ta_bin="clingo",
-        runsolver_bin="runsolver",
-        par_factor=5,
-    )
-
-    def fake_run(command, **kwargs):
-        solver_index = command.index("-o")
-        Path(command[solver_index + 1]).unlink()
-        return SimpleNamespace(stderr="solver did not produce output")
-
-    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
-
-    result = runner.run(config={}, instance="fixture-instance", seed=3)
-
-    assert result[0] is StatusType.CRASHED
-    assert result[1:4] == (50.0, 10.0, 0.0)
-    assert result[4] == {
-        "failure_reason": "execution_error",
-        "error_type": "FileNotFoundError",
-        "error": "solver output file not found",
-        "stderr": "solver did not produce output",
-    }
-
-
-def test_run_returns_crashed_when_process_launch_fails(monkeypatch, tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
-    runner = ClaspTAE(
-        scenario,
-        ta_bin="missing-solver",
         runsolver_bin="missing-runsolver",
         par_factor=5,
     )
 
-    def fail_launch(*args, **kwargs):
-        raise FileNotFoundError("missing-runsolver executable")
+    def setsid_cannot_exec(command, **kwargs):
+        return SimpleNamespace(
+            returncode=127,
+            stderr="setsid: failed to execute missing-runsolver: No such file",
+        )
 
-    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fail_launch)
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", setsid_cannot_exec)
 
-    result = runner.run(config={}, instance="fixture-instance", seed=3)
+    with pytest.raises(FatalTAEError, match="failed to execute missing-runsolver"):
+        runner.run(config={}, instance="fixture-instance", seed=3)
 
-    assert result == (
-        StatusType.CRASHED,
-        50.0,
-        10.0,
-        0.0,
-        {
-            "failure_reason": "execution_error",
-            "error_type": "FileNotFoundError",
-            "error": "missing-runsolver executable",
-        },
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        FileNotFoundError("setsid"),
+        OSError("process communication failed"),
+        RuntimeError("communication unavailable"),
+    ],
+    ids=["launch", "os-error", "runtime-error"],
+)
+def test_run_propagates_process_errors(monkeypatch, tmp_path, error):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
     )
+    runner = ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
+
+    def fail_run(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fail_run)
+
+    with pytest.raises(type(error)) as raised:
+        runner.run(config={}, instance="fixture-instance", seed=3)
+    assert raised.value is error
 
 
 def test_run_returns_crashed_when_output_is_invalid_utf8(monkeypatch, tmp_path):
@@ -537,77 +490,6 @@ def test_run_returns_crashed_when_output_is_invalid_utf8(monkeypatch, tmp_path):
     assert result[4]["stderr"] == "invalid solver output"
 
 
-def test_run_returns_crashed_when_process_communication_fails(monkeypatch, tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
-    runner = ClaspTAE(
-        scenario,
-        ta_bin="clingo",
-        runsolver_bin="runsolver",
-        par_factor=5,
-    )
-
-    def fail_run(*args, **kwargs):
-        raise OSError("process communication failed")
-
-    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fail_run)
-
-    result = runner.run(config={}, instance="fixture-instance", seed=3)
-
-    assert result == (
-        StatusType.CRASHED,
-        50.0,
-        10.0,
-        0.0,
-        {
-            "failure_reason": "execution_error",
-            "error_type": "OSError",
-            "error": "process communication failed",
-        },
-    )
-
-
-def test_run_returns_crashed_when_process_communication_raises_runtime_error(
-    monkeypatch, tmp_path
-):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
-    runner = ClaspTAE(
-        scenario,
-        ta_bin="clingo",
-        runsolver_bin="runsolver",
-        par_factor=5,
-    )
-
-    def fail_run(*args, **kwargs):
-        raise RuntimeError("communication unavailable")
-
-    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fail_run)
-
-    result = runner.run(config={}, instance="fixture-instance", seed=3)
-
-    assert result[0] is StatusType.CRASHED
-    assert result[4] == {
-        "failure_reason": "execution_error",
-        "error_type": "RuntimeError",
-        "error": "communication unavailable",
-    }
-
-
 def test_run_normalizes_byte_stderr_and_bounds_it(monkeypatch, tmp_path):
     parameter_space = ConfigurationSpace()
     parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
@@ -626,8 +508,10 @@ def test_run_normalizes_byte_stderr_and_bounds_it(monkeypatch, tmp_path):
     )
 
     def fake_run(command, **kwargs):
-        watcher_index = command.index("-w")
-        Path(command[watcher_index + 1]).unlink()
+        Path(command[command.index("-w") + 1]).write_text(
+            "runsolver_walltime: 1.000\n", encoding="utf-8"
+        )
+        Path(command[command.index("-o") + 1]).write_bytes(b"\xff")
         return SimpleNamespace(stderr=b"stderr-" + (b"x" * 5000))
 
     monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
@@ -743,15 +627,23 @@ def test_run_supports_compressed_instance_and_cleans_run_directory(
 
 
 def _raise_os_error(command):
-    raise OSError("runsolver not executable")
+    raise OSError("setsid not executable")
 
 
-def _skip_solver_log(command):
-    Path(command[command.index("-o") + 1]).unlink()
+def _runsolver_does_not_start(command):
+    return SimpleNamespace(returncode=127, stderr="setsid: failed to execute")
+
+
+def _solver_crashes(command):
+    Path(command[command.index("-w") + 1]).write_text(
+        "runsolver_walltime: 1.000\n", encoding="utf-8"
+    )
     return SimpleNamespace(stderr="")
 
 
-@pytest.mark.parametrize("failure", [_raise_os_error, _skip_solver_log])
+@pytest.mark.parametrize(
+    "failure", [_raise_os_error, _runsolver_does_not_start, _solver_crashes]
+)
 def test_failed_trial_cleans_up_decompressed_instance(
     tmp_path, monkeypatch, failure
 ):
@@ -775,11 +667,40 @@ def test_failed_trial_cleans_up_decompressed_instance(
         return failure(command)
 
     monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
-    result = runner.run(config={}, instance=str(compressed), seed=3)
+    with contextlib.suppress(OSError, FatalTAEError):
+        runner.run(config={}, instance=str(compressed), seed=3)
 
-    assert result[0] is StatusType.CRASHED
     assert Path(captured["instance_arg"]).name.startswith("instance-")
     assert not Path(captured["instance_arg"]).exists()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"not gzip data", gzip.compress(b"a.\n")[:-8]],
+    ids=["not-gzip", "truncated"],
+)
+def test_run_raises_fatal_error_for_unreadable_compressed_instance(
+    tmp_path, monkeypatch, content
+):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
+    compressed = tmp_path / "broken.lp.gz"
+    compressed.write_bytes(content)
+
+    def unexpected_run(*args, **kwargs):
+        raise AssertionError("solver must not start")
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", unexpected_run)
+
+    with pytest.raises(FatalTAEError, match=r"broken\.lp\.gz"):
+        runner.run(config={}, instance=str(compressed), seed=3)
 
 
 def test_compressed_instance_is_streamed_with_bounded_memory(tmp_path):
@@ -811,3 +732,63 @@ def test_compressed_instance_is_streamed_with_bounded_memory(tmp_path):
     assert peak < payload_size // 4
     instance_arg = command[command.index("--seed") - 1]
     assert Path(instance_arg).read_bytes() == payload
+
+
+def _submit_trial_runner(monkeypatch, tmp_path, solver_output):
+    parameter_space = ConfigurationSpace()
+    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
+    scenario = Scenario(
+        parameter_space,
+        instances=["fixture-instance"],
+        objectives="runtime",
+        runtime_cutoff=10,
+        output_directory=tmp_path,
+    )
+    runner = ClaspTAE(
+        scenario,
+        ta_bin="clingo",
+        runsolver_bin="runsolver",
+        par_factor=5,
+    )
+
+    def fake_run(command, **kwargs):
+        Path(command[command.index("-o") + 1]).write_text(
+            solver_output, encoding="utf-8"
+        )
+        Path(command[command.index("-w") + 1]).write_text(
+            "runsolver_walltime: 1.000\nrunsolver_cputime: 1.000\n",
+            encoding="utf-8",
+        )
+        return SimpleNamespace(stderr="")
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
+    trial_info = TrialInfo(
+        config=parameter_space.get_default_configuration(),
+        instance="fixture-instance",
+        seed=3,
+    )
+    return runner, trial_info
+
+
+def test_submit_trial_raises_unexpected_tae_errors(monkeypatch, tmp_path):
+    runner, trial_info = _submit_trial_runner(monkeypatch, tmp_path, "SATISFIABLE\n")
+
+    def broken_evaluation(*args, **kwargs):
+        raise ValueError("defect in result evaluation")
+
+    monkeypatch.setattr(runner, "evaluate_result", broken_evaluation)
+
+    with pytest.raises(ValueError, match="defect in result evaluation"):
+        runner.submit_trial(trial_info)
+    assert list(runner.iter_results()) == []
+
+
+def test_submit_trial_queues_solver_crash_as_trial_result(monkeypatch, tmp_path):
+    runner, trial_info = _submit_trial_runner(monkeypatch, tmp_path, "")
+
+    runner.submit_trial(trial_info)
+
+    [(queued_info, trial_value)] = list(runner.iter_results())
+    assert queued_info == trial_info
+    assert trial_value.status is StatusType.CRASHED
+    assert trial_value.additional_info["failure_reason"] == "missing_solver_result"
