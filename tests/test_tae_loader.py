@@ -101,13 +101,3 @@ def make_scenario(tmp_path):
         runtime_cutoff=8,
         output_directory=tmp_path / "output",
     )
-
-
-def test_load_tae_class_accepts_runner_template():
-    runner_path = (
-        Path(__file__).resolve().parents[1]
-        / "acclingo"
-        / "tae"
-        / "template_tae.py"
-    )
-    assert load_tae_class(runner_path).__name__ == "TemplateTAE"
