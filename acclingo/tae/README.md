@@ -39,13 +39,27 @@ tae:
   cost_function: diverse
 ```
 
+# Crashed trial limit
+
+The shipped TAEs stop the optimization once a cumulative number of trials has been recorded as `CRASHED`. The trial that reaches the limit is still recorded in the run history. Timeouts (`TIMEOUT`) and memory-limit results (`MEMORYOUT`) do not count. Set the limit with `max_failed_trials` in the `tae` mapping; the default is `10`, and `null` disables it.
+
+```yaml
+tae:
+  class: acclingo/tae/clasp_tae.py
+  max_failed_trials: 5   # or null for no limit
+```
+
+The limit only takes effect when the SMAC scenario has a finite `crash_cost`. acclingo keeps SMAC's default (`inf`), with which SMAC's surrogate model fails to train once crashed trials are in the run history, so such a run aborts at about the first crash, before the limit is reached.
+
+TAE setup failures (for example a missing runsolver or an unreadable compressed instance) and unexpected errors stop the optimization immediately and are not counted as crashed trials.
+
 # Custom target runners
 
 Set `tae.class` to a Python file containing exactly one top-level class, which must subclass SMAC's `AbstractRunner`. Imported classes and helper functions are allowed; other class definitions, including nested classes, are not. Relative file paths are resolved from the current working directory.
 
 The class is instantiated with `scenario` and the keyword arguments `ta_bin`, `runsolver_bin`, `memlimit`, `par_factor`, and `misc`. `misc` contains the other values from the YAML `tae` mapping unchanged. Each runner is responsible for interpreting its options; the shipped runners resolve `encoding` and `best_known` paths from the working directory and expand `~` when initialized. A runner may subclass one of the shipped runners (`ClaspTAE`, `ClaspOptTAE`, `AsprinTAE`) to inherit the constructor and SMAC integration, or implement the runner interface and constructor itself.
 
-`ClaspTAE.run()` returns solver-level failures as `CRASHED` results; any exception it raises stops the optimization. A subclass that overrides `run()` bypasses this, so SMAC records its exceptions as `CRASHED` trials.
+`ClaspTAE.run()` returns solver-level failures as `CRASHED` results; any exception it raises stops the optimization. A subclass that overrides `run()` bypasses this, so SMAC records its exceptions as `CRASHED` trials, which count toward `max_failed_trials`.
 
 For example, a file with a single custom class can inherit the runtime runner:
 

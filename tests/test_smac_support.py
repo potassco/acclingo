@@ -427,9 +427,7 @@ def test_quality_runner_resolves_paths_at_initialization(tmp_path, monkeypatch, 
     other_directory = tmp_path / "other"
     other_directory.mkdir()
     monkeypatch.chdir(other_directory)
-    command, _, _ = runner._build_cmd(
-        {}, "one.lp", seed=1, cutoff=1, temp_dir=tmp_path
-    )
+    command, _, _ = runner._build_cmd({}, "one.lp", seed=1, cutoff=1, temp_dir=tmp_path)
     assert str(encoding_path.resolve()) in command
 
 
@@ -720,15 +718,13 @@ def _runtime_scenario(tmp_path, n_trials):
     )
 
 
-def _build_runner(runner_class, scenario, tmp_path):
-    misc = {}
+def _build_runner(runner_class, scenario, tmp_path, **settings):
+    misc = dict(settings)
     if runner_class is ClaspOptTAE:
         bounds = tmp_path / "bounds.csv"
         bounds.write_text("fixture-instance,1\n", encoding="utf-8")
-        misc = {"best_known": str(bounds)}
-    return runner_class(
-        scenario, ta_bin="clingo", runsolver_bin="runsolver", misc=misc
-    )
+        misc["best_known"] = str(bounds)
+    return runner_class(scenario, ta_bin="clingo", runsolver_bin="runsolver", misc=misc)
 
 
 @pytest.mark.parametrize("runner_class", [ClaspTAE, ClaspOptTAE, AsprinTAE])
@@ -779,3 +775,31 @@ def test_solver_crash_is_recorded_and_optimization_continues(monkeypatch, tmp_pa
 
     statuses = [value.status for value in facade.runhistory.values()]
     assert statuses == [StatusType.CRASHED, StatusType.SUCCESS, StatusType.SUCCESS]
+
+
+@pytest.mark.parametrize("runner_class", [ClaspTAE, ClaspOptTAE, AsprinTAE])
+def test_crash_limit_stops_optimization_after_recording_last_crash(
+    monkeypatch, tmp_path, runner_class
+):
+    scenario = _runtime_scenario(tmp_path, n_trials=10)
+    runner = _build_runner(runner_class, scenario, tmp_path, max_failed_trials=2)
+    launches = []
+
+    def solver_crashes(command, **kwargs):
+        launches.append(command)
+        Path(command[command.index("-w") + 1]).write_text(
+            "runsolver_walltime: 1.000\nrunsolver_cputime: 1.000\n",
+            encoding="utf-8",
+        )
+        return SimpleNamespace(stderr="")
+
+    monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", solver_crashes)
+    facade = AlgorithmConfigurationFacade(
+        scenario, target_function=runner, overwrite=True
+    )
+
+    facade.optimize()
+
+    statuses = [value.status for value in facade.runhistory.values()]
+    assert statuses == [StatusType.CRASHED, StatusType.CRASHED]
+    assert len(launches) == 2

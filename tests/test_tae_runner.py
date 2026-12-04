@@ -211,7 +211,7 @@ def test_clasp_tae_defaults_missing_scenario_cutoff(tmp_path):
     assert runner.cutoff == 10.0
 
 
-def make_clasp_tae(tmp_path: Path) -> ClaspTAE:
+def make_clasp_tae(tmp_path: Path, misc=None) -> ClaspTAE:
     parameter_space = ConfigurationSpace()
     parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
     scenario = Scenario(
@@ -221,7 +221,7 @@ def make_clasp_tae(tmp_path: Path) -> ClaspTAE:
         runtime_cutoff=10,
         output_directory=tmp_path,
     )
-    return ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
+    return ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver", misc=misc)
 
 
 def test_parse_parameters_returns_parameter_arguments(tmp_path):
@@ -259,9 +259,7 @@ def test_parse_parameters_ignores_threads_and_solver_entries(tmp_path):
     assert parameter_arguments == ["--local-restarts"]
 
 
-def test_run_passes_configuration_values_as_discrete_arguments(
-    monkeypatch, tmp_path
-):
+def test_run_passes_configuration_values_as_discrete_arguments(monkeypatch, tmp_path):
     runner = make_clasp_tae(tmp_path)
     captured = {}
 
@@ -599,8 +597,7 @@ def test_run_supports_compressed_instance_and_cleans_run_directory(
         captured["instance_arg"] = instance_arg
         captured["instance_content"] = Path(instance_arg).read_bytes()
         Path(watcher).write_text(
-            "runsolver_walltime: 1.000\nrunsolver_cputime: 0.900\n"
-            "Child status: 10\n",
+            "runsolver_walltime: 1.000\nrunsolver_cputime: 0.900\nChild status: 10\n",
             encoding="utf-8",
         )
         Path(solver).write_text("SATISFIABLE\nTime : 1.00s\n", encoding="utf-8")
@@ -644,9 +641,7 @@ def _solver_crashes(command):
 @pytest.mark.parametrize(
     "failure", [_raise_os_error, _runsolver_does_not_start, _solver_crashes]
 )
-def test_failed_trial_cleans_up_decompressed_instance(
-    tmp_path, monkeypatch, failure
-):
+def test_failed_trial_cleans_up_decompressed_instance(tmp_path, monkeypatch, failure):
     parameter_space = ConfigurationSpace()
     parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
     scenario = Scenario(
@@ -734,7 +729,7 @@ def test_compressed_instance_is_streamed_with_bounded_memory(tmp_path):
     assert Path(instance_arg).read_bytes() == payload
 
 
-def _submit_trial_runner(monkeypatch, tmp_path, solver_output):
+def _submit_trial_runner(monkeypatch, tmp_path, solver_output, misc=None):
     parameter_space = ConfigurationSpace()
     parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
     scenario = Scenario(
@@ -749,6 +744,7 @@ def _submit_trial_runner(monkeypatch, tmp_path, solver_output):
         ta_bin="clingo",
         runsolver_bin="runsolver",
         par_factor=5,
+        misc=misc,
     )
 
     def fake_run(command, **kwargs):
@@ -792,3 +788,66 @@ def test_submit_trial_queues_solver_crash_as_trial_result(monkeypatch, tmp_path)
     assert queued_info == trial_info
     assert trial_value.status is StatusType.CRASHED
     assert trial_value.additional_info["failure_reason"] == "missing_solver_result"
+
+
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        (True, TypeError),
+        (1.5, TypeError),
+        ("10", TypeError),
+        (0, ValueError),
+        (-1, ValueError),
+    ],
+)
+def test_clasp_tae_rejects_invalid_max_failed_trials(tmp_path, value, error):
+    with pytest.raises(error, match="max_failed_trials"):
+        make_clasp_tae(tmp_path, misc={"max_failed_trials": value})
+
+
+def test_tenth_crashed_trial_is_queued_and_stops_by_default(monkeypatch, tmp_path):
+    runner, trial_info = _submit_trial_runner(monkeypatch, tmp_path, "")
+
+    for _ in range(9):
+        runner.submit_trial(trial_info)
+    with pytest.raises(StopIteration):
+        runner.submit_trial(trial_info)
+
+    statuses = [value.status for _, value in runner.iter_results()]
+    assert statuses == [StatusType.CRASHED] * 10
+
+
+def test_disabled_crash_limit_never_stops(monkeypatch, tmp_path):
+    runner, trial_info = _submit_trial_runner(
+        monkeypatch, tmp_path, "", misc={"max_failed_trials": None}
+    )
+
+    for _ in range(20):
+        runner.submit_trial(trial_info)
+
+    assert len(list(runner.iter_results())) == 20
+
+
+def test_crash_limit_counts_only_cumulative_crashes(monkeypatch, tmp_path):
+    runner, trial_info = _submit_trial_runner(
+        monkeypatch, tmp_path, "", misc={"max_failed_trials": 2}
+    )
+    statuses = iter(
+        [
+            StatusType.CRASHED,
+            StatusType.SUCCESS,
+            StatusType.TIMEOUT,
+            StatusType.MEMORYOUT,
+            StatusType.CRASHED,
+        ]
+    )
+    monkeypatch.setattr(
+        runner, "run", lambda *args, **kwargs: (next(statuses), 1.0, 1.0, 1.0, {})
+    )
+
+    for _ in range(4):
+        runner.submit_trial(trial_info)
+    with pytest.raises(StopIteration):
+        runner.submit_trial(trial_info)
+
+    assert len(list(runner.iter_results())) == 5

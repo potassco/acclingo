@@ -32,7 +32,7 @@ __license__ = "3-clause BSD"
 class ClaspTAE(AbstractRunner):
     """Run clingo configurations with resource monitoring."""
 
-    allowed_options = frozenset({"encoding", "mode", "extra_args"})
+    allowed_options = frozenset({"encoding", "mode", "extra_args", "max_failed_trials"})
 
     def __init__(
         self,
@@ -88,6 +88,17 @@ class ClaspTAE(AbstractRunner):
             isinstance(argument, str) for argument in self.extra_args
         ):
             raise ValueError("extra_args must be a list of strings")
+
+        self.max_failed_trials = misc.get("max_failed_trials", 10)
+        if self.max_failed_trials is not None:
+            if isinstance(self.max_failed_trials, bool) or not isinstance(
+                self.max_failed_trials, int
+            ):
+                raise TypeError("max_failed_trials must be an integer or null")
+            if self.max_failed_trials <= 0:
+                raise ValueError("max_failed_trials must be greater than zero")
+        self._crashed_trials = 0
+
         self.logger = logging.getLogger(__name__)
         self._fatal_error: Exception | None = None
 
@@ -128,12 +139,27 @@ class ClaspTAE(AbstractRunner):
         return memlimit, float(par_factor), float(cutoff)
 
     def submit_trial(self, trial_info: TrialInfo) -> None:
-        """Execute and queue one target trial; re-raise errors that escaped run()."""
+        """Execute and queue one target trial; stop SMAC on fatal errors or the crash limit."""
         self._fatal_error = None
         result = self.run_wrapper(trial_info)
         if self._fatal_error is not None:
             raise self._fatal_error
         self._results_queue.append(result)
+
+        _, trial_value = result
+        if trial_value.status is not StatusType.CRASHED:
+            return
+        self._crashed_trials += 1
+        if (
+            self.max_failed_trials is not None
+            and self._crashed_trials >= self.max_failed_trials
+        ):
+            self.logger.error(
+                "Stopping optimization after %d crashed trials (max_failed_trials).",
+                self._crashed_trials,
+            )
+            # SMBO treats StopIteration from submit_trial as a stop request and still records queued results.
+            raise StopIteration
 
     def iter_results(self) -> Iterator[tuple[TrialInfo, TrialValue]]:
         """Return and clear results currently queued by SMAC."""
@@ -261,12 +287,15 @@ class ClaspTAE(AbstractRunner):
         solver_instance = instance or ""
         if instance is not None and instance.endswith(".gz"):
             try:
-                with NamedTemporaryFile(
-                    suffix=".lp",
-                    prefix="instance-",
-                    dir=tmp_dir,
-                    delete=False,
-                ) as target, gzip.open(instance, "rb") as source:
+                with (
+                    NamedTemporaryFile(
+                        suffix=".lp",
+                        prefix="instance-",
+                        dir=tmp_dir,
+                        delete=False,
+                    ) as target,
+                    gzip.open(instance, "rb") as source,
+                ):
                     shutil.copyfileobj(source, target)
             except (OSError, EOFError) as error:
                 raise FatalTAEError(
@@ -281,7 +310,12 @@ class ClaspTAE(AbstractRunner):
         solver_args.extend(self.parse_parameters(config))
         solver_args.append(f"--mode={self.mode}")
         solver_args.extend(self.extra_args)
-        solver_args.extend(("--quiet=2", "--stats",))
+        solver_args.extend(
+            (
+                "--quiet=2",
+                "--stats",
+            )
+        )
 
         watcher_file = NamedTemporaryFile(
             suffix=".log", prefix="watcher-", dir=tmp_dir, delete=False
