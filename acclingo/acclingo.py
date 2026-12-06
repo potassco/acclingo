@@ -71,7 +71,6 @@ class ACClingo:
             format_incumbent_command(
                 incumbent,
                 binary=args_.binary,
-                thread_separator=" // ",
             )
         )
         print(f"SMAC output directory: {scenario.output_directory}")

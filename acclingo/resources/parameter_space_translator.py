@@ -505,7 +505,7 @@ def main() -> None:
     )
     for configuration in configurations:
         print(dict(configuration))
-        print(configuration_to_solver_options(configuration, thread_separator=" // "))
+        print(configuration_to_solver_options(configuration))
 
 
 if __name__ == "__main__":

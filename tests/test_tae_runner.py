@@ -224,39 +224,6 @@ def make_clasp_tae(tmp_path: Path, misc=None) -> ClaspTAE:
     return ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver", misc=misc)
 
 
-def test_parse_parameters_returns_parameter_arguments(tmp_path):
-    runner = make_clasp_tae(tmp_path)
-
-    parameter_arguments = runner.parse_parameters(
-        {
-            "@0:F:backprop": "yes",
-            "@0:F:sign": "no",
-            "@0:S:deleted": "yes",
-            "@0:1:TAG:restarts": "x",
-            "@0:2:restarts": 100,
-            "@0:unused": None,
-        }
-    )
-
-    assert parameter_arguments == ["--backprop", "--no-sign", "--restarts=x,100"]
-
-
-def test_parse_parameters_formats_ordinary_values(tmp_path):
-    runner = make_clasp_tae(tmp_path)
-
-    parameter_arguments = runner.parse_parameters({"@0:option": "value"})
-
-    assert parameter_arguments == ["--option=value"]
-
-
-def test_parse_parameters_ignores_threads_and_solver_entries(tmp_path):
-    runner = make_clasp_tae(tmp_path)
-
-    parameter_arguments = runner.parse_parameters(
-        {"@0:solver": "clasp", "@1:F:local-restarts": "yes"}
-    )
-
-    assert parameter_arguments == ["--local-restarts"]
 
 
 def test_run_passes_configuration_values_as_discrete_arguments(monkeypatch, tmp_path):

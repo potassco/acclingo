@@ -22,6 +22,7 @@ type RunnerResult = tuple[
     dict[str, object],
 ]
 
+from acclingo.configspace import parse_configuration_options
 from acclingo.tae.errors import FatalTAEError
 from acclingo.tae.runtime import evaluate_run_result
 
@@ -307,7 +308,7 @@ class ClaspTAE(AbstractRunner):
         if self.encoding:
             solver_args.append(self.encoding)
         solver_args.extend((solver_instance, "--seed", str(seed)))
-        solver_args.extend(self.parse_parameters(config))
+        solver_args.extend(parse_configuration_options(config))
         solver_args.append(f"--mode={self.mode}")
         solver_args.extend(self.extra_args)
         solver_args.extend(
@@ -341,55 +342,3 @@ class ClaspTAE(AbstractRunner):
         ]
 
         return command, solver_file.name, watcher_file.name
-
-    def parse_parameters(
-        self,
-        config: Mapping[str, Any],
-    ) -> list[str]:
-        """Convert a configuration mapping into clingo option arguments, one per item."""
-
-        values_by_name: dict[str, dict[int, str]] = {}
-
-        for name, raw_value in config.items():
-            if raw_value is None:
-                continue
-
-            name = str(name)
-            value = str(raw_value).replace("'", "")
-            value = value.replace("__", ",")
-
-            parts = name.split(":")
-            parameter_name = parts[-1]
-
-            if len(parts) >= 2 and parts[1] in {"F", "S"}:
-                if parts[1] == "S":
-                    continue
-                if value == "no":
-                    parameter_name = f"no-{parameter_name}"
-                    value = ""
-                elif value == "yes":
-                    value = ""
-                position = 1
-            elif len(parts) >= 2 and parts[1].isdigit():
-                position = int(parts[1])
-            else:
-                position = 1
-
-            if parameter_name == "solver":
-                continue
-
-            if parameter_name not in values_by_name:
-                values_by_name[parameter_name] = {}
-
-            values_by_name[parameter_name][position] = value
-
-        options: list[str] = []
-        for parameter_name, values in values_by_name.items():
-            sorted_values = [values[position] for position in sorted(values)]
-            joined = ",".join(sorted_values)
-            if joined == "":
-                options.append(f"--{parameter_name}")
-            else:
-                options.append(f"--{parameter_name}={joined}")
-
-        return options

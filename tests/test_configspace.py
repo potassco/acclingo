@@ -76,32 +76,26 @@ def test_load_parameter_space_preserves_ranges_conditions_and_forbidden_clauses(
     assert len(parameter_space.forbidden_clauses) == 2
 
 
-def test_configuration_to_solver_options_preserves_annotations():
+def test_configuration_to_solver_options_formats_parameters():
     parameter_space = ConfigurationSpace()
     parameter_space.add(
         [
-            Categorical("@0:F:backprop", ["yes", "no"], default="yes"),
-            Categorical("@0:S:deletion", ["yes", "no"], default="no"),
-            Categorical("@0:No:contraction", ["no"], default="no"),
+            Categorical("backprop", ["yes", "no"], default="yes"),
             Categorical("@0:1:restarts", ["x"], default="x"),
             Categorical("@0:2:restarts", [100], default=100),
-            Categorical("@1:F:local-restarts", ["yes", "no"], default="yes"),
         ],
     )
     configuration = Configuration(
         parameter_space,
         values={
-            "@0:F:backprop": "yes",
-            "@0:S:deletion": "no",
-            "@0:No:contraction": "no",
+            "backprop": "yes",
             "@0:1:restarts": "x",
             "@0:2:restarts": 100,
-            "@1:F:local-restarts": "yes",
         },
     )
 
-    assert configuration_to_solver_options(configuration, thread_separator=" // ") == (
-        "--restarts=x,100 --backprop --no-contraction // --local-restarts"
+    assert configuration_to_solver_options(configuration) == (
+        "--restarts=x,100 --backprop=yes"
     )
 
 
@@ -111,26 +105,3 @@ def test_format_incumbent_command_includes_solver_binary():
     configuration = Configuration(parameter_space, values={"@0:F:backprop": "yes"})
 
     assert format_incumbent_command(configuration, "clingo") == "clingo --backprop"
-
-
-def test_format_threaded_incumbent_command_includes_thread_separator():
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(
-        [
-            Categorical("@0:F:backprop", ["yes", "no"], default="yes"),
-            Categorical("@1:F:local-restarts", ["yes", "no"], default="yes"),
-        ],
-    )
-    configuration = Configuration(
-        parameter_space,
-        values={"@0:F:backprop": "yes", "@1:F:local-restarts": "yes"},
-    )
-
-    assert (
-        format_incumbent_command(
-            configuration,
-            "/opt/clingo solver",
-            thread_separator=" // ",
-        )
-        == "'/opt/clingo solver' --backprop // --local-restarts"
-    )

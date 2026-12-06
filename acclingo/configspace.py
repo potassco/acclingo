@@ -1,101 +1,64 @@
 import shlex
-from collections.abc import Sequence
+from collections.abc import Mapping
 from importlib import resources
 from pathlib import Path
 
 from ConfigSpace import Configuration, ConfigurationSpace
 from ConfigSpace.read_and_write.pcs import read
 
-FLAG = "F"
-SKIP = "S"
-SPECIAL = -1
+
+def parse_configuration_options(config: Mapping[str, object]) -> list[str]:
+    """Convert a configuration mapping into clingo option arguments, one per item."""
+    values_by_name: dict[str, dict[int, str]] = {}
+
+    for name, raw_value in config.items():
+        if raw_value is None:
+            continue
+
+        name = str(name)
+        value = str(raw_value).replace("'", "")
+        value = value.replace("__", ",")
+
+        parts = name.split(":")
+        parameter_name = parts[-1]
+
+        if len(parts) >= 2 and parts[1] in {"F", "S"}:
+            if parts[1] == "S":
+                continue
+            if value == "no":
+                parameter_name = f"no-{parameter_name}"
+                value = ""
+            elif value == "yes":
+                value = ""
+            position = 1
+        elif len(parts) >= 2 and parts[1].isdigit():
+            position = int(parts[1])
+        else:
+            position = 1
+
+        if parameter_name == "solver":
+            continue
+
+        if parameter_name not in values_by_name:
+            values_by_name[parameter_name] = {}
+
+        values_by_name[parameter_name][position] = value
+
+    options: list[str] = []
+    for parameter_name, values in values_by_name.items():
+        sorted_values = [values[position] for position in sorted(values)]
+        joined = ",".join(sorted_values)
+        if joined == "":
+            options.append(f"--{parameter_name}")
+        else:
+            options.append(f"--{parameter_name}={joined}")
+
+    return options
 
 
 def list_from_configspace(configuration: Configuration) -> list[str]:
     """Convert a ConfigSpace configuration to parameter ``name=value`` strings."""
     return [f"{name}={configuration[name]}" for name in configuration]
-
-
-def parse_options(
-    options: Sequence[str],
-    thread_separator: str = " ",
-) -> str:
-    """Convert annotated parameter strings into clingo command-line options."""
-    arguments = {}
-
-    for opt in options:
-        options, val = opt.split("=")
-        thread = options.split(":")[0].replace("@", "")
-        options = options.split(":")[1:]
-        name = options[-1]
-        options = options[:-1]
-
-        if thread not in arguments:
-            arguments[thread] = {}
-
-        if len(options) > 0 and options[0] == SKIP:
-            continue
-
-        if name not in arguments[thread]:
-            arguments[thread][name] = {}
-
-        if len(options) > 0:
-            if options[0] == FLAG:
-                if val == "no":
-                    arguments[thread][name][SPECIAL] = SKIP
-            elif options[0].lower() == "no":
-                arguments[thread][name][1] = val
-                arguments[thread][name][SPECIAL] = "no"
-            else:
-                arguments[thread][name][int(options[0])] = val
-        else:
-            arguments[thread][name][1] = val
-
-    arg_str = ""
-    threads = sorted(arguments)
-    for thread_index, thread in enumerate(threads):
-        for name, args in arguments[thread].items():
-            option = argstostring(name, args)
-            if "no-vsids-progress" in option:
-                option = option.replace("--no-vsids-progress", "--vsids-progress=no")
-            if "dom-heur" in option:
-                option = option.replace(",", " ")
-            arg_str += option + " "
-
-        if thread_index < len(threads) - 1:
-            arg_str += thread_separator
-
-    return arg_str.replace("  ", " ")
-
-
-def argstostring(name: str, args: dict[int, str]) -> str:
-    """Format one named solver argument and its positional values."""
-    if name == "solver":
-        return ""
-
-    if SPECIAL in args:
-        if args[SPECIAL] == SKIP:
-            return ""
-        if args[SPECIAL] == "no":
-            if args[1] == "no":
-                return "--no-" + name
-            return (
-                "--"
-                + name
-                + "="
-                + ",".join([args[pos] for pos in sorted(args) if pos > 0])
-            )
-        return ""
-
-    if len(args) > 0:
-        return (
-            "--"
-            + name
-            + "="
-            + ",".join([args[pos] for pos in sorted(args) if pos != SPECIAL])
-        )
-
-    return "--" + name
 
 
 def load_parameter_space(path: str | Path | None = None) -> ConfigurationSpace:
@@ -126,18 +89,15 @@ def load_parameter_space(path: str | Path | None = None) -> ConfigurationSpace:
 
 def configuration_to_solver_options(
     configuration: Configuration,
-    thread_separator: str = " ",
 ) -> str:
     """Convert a configuration to clingo command-line options."""
-    options = list_from_configspace(configuration)
-    return parse_options(options, thread_separator=thread_separator).strip()
+    return " ".join(parse_configuration_options(dict(configuration)))
 
 
 def format_incumbent_command(
     configuration: Configuration,
     binary: str = "clingo",
-    thread_separator: str = " ",
 ) -> str:
     """Build an incumbent command with a shell-quoted solver binary."""
-    options = configuration_to_solver_options(configuration, thread_separator)
+    options = configuration_to_solver_options(configuration)
     return " ".join(part for part in (shlex.quote(binary), options) if part)
