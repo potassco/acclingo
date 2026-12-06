@@ -61,6 +61,7 @@ def test_cli_passes_settings_to_scenario_and_runner(monkeypatch, tmp_path):
     runner_file = tmp_path / "runner.py"
     config_path.write_text(
         f"instance-dir: {instance_directory}\n"
+        "intensifier: SuccessiveHalving\n"
         "scenario:\n"
         "  seed: 17\n"
         "  walltime_limit: 91\n"
@@ -83,8 +84,8 @@ def test_cli_passes_settings_to_scenario_and_runner(monkeypatch, tmp_path):
         return object()
 
     class StubFacade:
-        def __init__(self, scenario, target_function, overwrite):
-            pass
+        def __init__(self, scenario, target_function, overwrite, **options):
+            received["facade_options"] = options
 
         def optimize(self):
             return object()
@@ -93,6 +94,10 @@ def test_cli_passes_settings_to_scenario_and_runner(monkeypatch, tmp_path):
         "acclingo.acclingo.load_parameter_space", lambda path: parameter_space
     )
     monkeypatch.setattr("acclingo.acclingo.Scenario", create_scenario)
+    monkeypatch.setattr(
+        "acclingo.acclingo.SuccessiveHalving",
+        lambda scenario: "successive-halving",
+    )
 
     def load_runner(path):
         assert Path(path) == runner_file
@@ -115,6 +120,7 @@ def test_cli_passes_settings_to_scenario_and_runner(monkeypatch, tmp_path):
         "objectives": "runtime",
         "n_trials": 7,
     }
+    assert received["facade_options"]["intensifier"] == "successive-halving"
     assert "objective" not in received["runner"]
     assert received["runner"]["misc"] == {"custom": "value"}
 
@@ -138,8 +144,9 @@ def test_cli_loads_custom_class_from_its_exact_file(monkeypatch, tmp_path):
     received = {}
 
     class StubFacade:
-        def __init__(self, scenario, target_function, overwrite):
+        def __init__(self, scenario, target_function, overwrite, **options):
             received["runner"] = target_function
+            received["facade_options"] = options
 
         def optimize(self):
             return object()
@@ -158,6 +165,7 @@ def test_cli_loads_custom_class_from_its_exact_file(monkeypatch, tmp_path):
     assert type(received["runner"]).__name__ == "CustomRunner"
     assert received["runner"].marker == "loaded"
     assert received["runner"].options == {"custom": "value"}
+    assert received["facade_options"] == {}
 
 
 @pytest.mark.parametrize(
@@ -187,9 +195,10 @@ def test_cli_runs_selected_tae_with_default_smac_objective(
     received = {}
 
     class StubFacade:
-        def __init__(self, scenario, target_function, overwrite):
+        def __init__(self, scenario, target_function, overwrite, **options):
             received["scenario"] = scenario
             received["runner"] = target_function
+            received["facade_options"] = options
 
         def optimize(self):
             return object()
@@ -204,6 +213,7 @@ def test_cli_runs_selected_tae_with_default_smac_objective(
 
     assert main(["--config", str(config_path)]) == 0
     assert received["scenario"].objectives == "cost"
+    assert received["facade_options"] == {}
     result = received["runner"].evaluate_result(
         "OPTIMUM FOUND\nOptimization: 100\nTime : 5.00s\n",
         "runsolver_walltime: 5.000\nrunsolver_cputime: 4.500\n",

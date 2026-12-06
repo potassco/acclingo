@@ -4,6 +4,7 @@ from typing import Any, cast
 
 from ConfigSpace import Configuration
 from smac import AlgorithmConfigurationFacade, Scenario
+from smac.intensifier.successive_halving import SuccessiveHalving
 from smac.runner.abstract_runner import AbstractRunner
 
 from acclingo.configspace import format_incumbent_command, load_parameter_space
@@ -51,11 +52,13 @@ class ACClingo:
             par_factor=args_.par_factor,
             misc=args_.tae_args,
         )
-        facade = AlgorithmConfigurationFacade(
-            scenario,
-            target_function=runner,
-            overwrite=True,
-        )
+        facade_options: dict[str, Any] = {
+            "target_function": runner,
+            "overwrite": True,
+        }
+        if args_.intensifier == "SuccessiveHalving":
+            facade_options["intensifier"] = SuccessiveHalving(scenario)
+        facade = AlgorithmConfigurationFacade(scenario, **facade_options)
         incumbent = facade.optimize()
         if isinstance(incumbent, list):
             if len(incumbent) != 1:

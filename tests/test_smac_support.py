@@ -56,6 +56,7 @@ def test_command_reader_applies_yaml_and_defaults(tmp_path, monkeypatch):
     assert args.runsolver == "runsolver"
     assert args.tae_class == str(RUNTIME_TAE)
     assert args.tae_args == {}
+    assert args.intensifier is None
     assert args.scenario["seed"] == 12345
     assert args.verbose_level == logging.INFO
     assert instances == [str(instance_directory / "one.lp")]
@@ -203,6 +204,17 @@ def test_command_reader_rejects_legacy_scenario_keys(tmp_path, legacy_key):
         CMDReader().read_cmd(["--config", str(config_path)])
 
 
+def test_command_reader_rejects_unsupported_intensifier(tmp_path):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        "instance-dir: [fixture.lp]\nintensifier: Hyperband\ntae:\n  class: runtime\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"intensifier.*SuccessiveHalving"):
+        CMDReader().read_cmd(["--config", str(config_path)])
+
+
 def test_command_reader_rejects_missing_config_file(tmp_path):
     with pytest.raises(ValueError, match="Configuration file does not exist"):
         CMDReader().read_cmd(["--config", str(tmp_path / "missing.yaml")])
@@ -225,6 +237,7 @@ def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
         "pcs-file: params.pcs\n"
         "runsolver: runsolver\n"
         "verbose-level: DEBUG\n"
+        "intensifier: SuccessiveHalving\n"
         "scenario:\n"
         "  runtime_cutoff: 12\n"
         "  walltime_limit: 99\n"
@@ -248,6 +261,7 @@ def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
         "output_directory": "results",
     }
     assert args.verbose_level == logging.DEBUG
+    assert args.intensifier == "SuccessiveHalving"
 
 
 def test_command_reader_resolves_yaml_paths_from_cwd(tmp_path, monkeypatch):

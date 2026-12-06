@@ -26,6 +26,7 @@ class RunConfiguration:
     verbose_level: int
     tae_args: dict[str, Any]
     scenario: dict[str, Any]
+    intensifier: str | None
 
 
 class CMDReader:
@@ -80,7 +81,7 @@ class CMDReader:
         }
         yaml_names = {name: name.replace("_", "-") for name in defaults}
         general_keys = set(yaml_names.values()).union(
-            {"instance-dir", "scenario", "tae"}
+            {"instance-dir", "scenario", "tae", "intensifier"}
         )
         unknown = sorted(set(yaml_settings) - general_keys)
         if unknown:
@@ -119,6 +120,7 @@ class CMDReader:
             for name, default in defaults.items()
         }
         merged["tae_class"] = tae_class
+        merged["intensifier"] = yaml_settings.get("intensifier")
         merged["tae_args"] = {
             key: value for key, value in tae_mapping.items() if key != "class"
         }
@@ -180,6 +182,13 @@ class CMDReader:
             logging.DEBUG,
         }:
             raise ValueError("Setting 'verbose-level' must be 'INFO' or 'DEBUG'")
+        intensifier = values["intensifier"]
+        if intensifier is not None and not isinstance(intensifier, str):
+            raise TypeError("Setting 'intensifier' must be a string")
+        if intensifier not in {None, "SuccessiveHalving"}:
+            raise ValueError(
+                "Setting 'intensifier' must be 'SuccessiveHalving' when specified"
+            )
 
     def _validate_executable(self, value: str | Path, name: str) -> None:
         executable = str(value)
