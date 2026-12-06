@@ -1,0 +1,14 @@
+instance-dir: test-domain/instances
+binary: clingo
+runsolver: acclingo/resources/runsolver
+scenario:
+  objectives: quality
+  seed: 12345
+  walltime_limit: 180
+  runtime_cutoff: 10
+  output_directory: smac_output/advanced
+tae:
+  class: acclingo/tae/clasp_opt_tae.py
+  encoding: test-domain/optimize.lp
+  cost_function: deep
+  best_known: test-domain/bestbounds.csv

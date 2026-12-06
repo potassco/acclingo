@@ -1,0 +1,12 @@
+instance-dir: test-domain/instances
+binary: clingo
+runsolver: acclingo/resources/runsolver
+scenario:
+  objectives: runtime
+  seed: 12345
+  walltime_limit: 180
+  runtime_cutoff: 10
+  output_directory: smac_output/simple
+tae:
+  class: acclingo/tae/clasp_tae.py
+  encoding: test-domain/blocks-encoding.lp
