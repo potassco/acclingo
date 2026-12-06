@@ -199,16 +199,23 @@ parameters:
               choices: [75, 85, 92, 93, 94, 95, 96, 97, 98, 99]
               default: 95
           Unit: []
-          Domain:
-            - name: modification
-              type: categorical
-              choices: [level, pos, true, neg, false, init, factor]
-              default: level
-            - name: value
-              type: categorical
-              choices: [0, 1, 8, 24]
-              default: 0
+          Domain: []
           None: []
+
+  dom-mod:
+    scope: local
+    type: compound
+    active_when:
+      heuristic: [Domain]
+    components:
+      - name: modification
+        type: categorical
+        choices: [level, pos, true, neg, false, init, factor]
+        default: level
+      - name: value
+        type: categorical
+        choices: [0, 1, 8, 24]
+        default: 0
 
   vsids-progress:
     scope: local
