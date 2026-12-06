@@ -53,15 +53,15 @@ The limit only takes effect when the SMAC scenario has a finite `crash_cost`. ac
 
 TAE setup failures (for example a missing runsolver or an unreadable compressed instance) and unexpected errors stop the optimization immediately and are not counted as crashed trials.
 
-# Custom target runners
+# Custom TAEs
 
 Set `tae.class` to a Python file containing exactly one top-level class, which must subclass SMAC's `AbstractRunner`. Imported classes and helper functions are allowed; other class definitions, including nested classes, are not. Relative file paths are resolved from the current working directory.
 
-The class is instantiated with `scenario` and the keyword arguments `ta_bin`, `runsolver_bin`, `memlimit`, `par_factor`, and `misc`. `misc` contains the other values from the YAML `tae` mapping unchanged. Each runner is responsible for interpreting its options; the shipped runners resolve `encoding` and `best_known` paths from the working directory and expand `~` when initialized. A runner may subclass one of the shipped runners (`ClaspTAE`, `ClaspOptTAE`, `AsprinTAE`) to inherit the constructor and SMAC integration, or implement the runner interface and constructor itself.
+The class is instantiated with `scenario` and the keyword arguments `ta_bin`, `runsolver_bin`, `memlimit`, `par_factor`, and `misc`. `misc` contains the other values from the YAML `tae` mapping unchanged. Each TAE class is responsible for interpreting its options; the shipped TAEs resolve `encoding` and `best_known` paths from the working directory and expand `~` when initialized. A custom TAE may subclass one of the shipped TAEs (`ClaspTAE`, `ClaspOptTAE`, `AsprinTAE`) to inherit the constructor and SMAC integration, or implement the SMAC runner interface and constructor itself.
 
 `ClaspTAE.run()` returns solver-level failures as `CRASHED` results; any exception it raises stops the optimization. A subclass that overrides `run()` bypasses this, so SMAC records its exceptions as `CRASHED` trials, which count toward `max_failed_trials`.
 
-For example, a file with a single custom class can inherit the runtime runner:
+For example, a file with a single custom class can inherit the runtime TAE:
 
 ```python
 from acclingo.tae.clasp_tae import ClaspTAE

@@ -44,7 +44,7 @@ class ClaspTAE(AbstractRunner):
         par_factor: float = 10,
         misc: dict[str, Any] | None = None,
     ) -> None:
-        """Initialize a clingo target runner.
+        """Initialize a TAE for clingo.
 
         Args:
             scenario: SMAC scenario defining the optimization run.

@@ -97,8 +97,7 @@ def build_space(path: str | Path) -> ConfigurationSpace:
         if not active_when:
             return None
         gate_conditions = [
-            gate_condition(child, name, values)
-            for name, values in active_when.items()
+            gate_condition(child, name, values) for name, values in active_when.items()
         ]
         if len(gate_conditions) == 1:
             return gate_conditions[0]
@@ -132,8 +131,7 @@ def build_space(path: str | Path) -> ConfigurationSpace:
 
     def component_label(path):
         return ":".join(
-            f"choice-{part}" if part.lstrip("+-").isdigit() else part
-            for part in path
+            f"choice-{part}" if part.lstrip("+-").isdigit() else part for part in path
         )
 
     def availability_condition(child, parent, choice):
@@ -301,9 +299,8 @@ def build_space(path: str | Path) -> ConfigurationSpace:
                 )
                 continue
 
-            if (
-                component["type"] == "categorical"
-                and isinstance(component["choices"], dict)
+            if component["type"] == "categorical" and isinstance(
+                component["choices"], dict
             ):
                 availability_parent = add_nested_choice(
                     thread,
@@ -346,10 +343,7 @@ def build_space(path: str | Path) -> ConfigurationSpace:
                 conditions.append(condition)
             continue
 
-        if (
-            definition.get("optional") == "yes"
-            and definition["type"] != "compound"
-        ):
+        if definition.get("optional") == "yes" and definition["type"] != "compound":
             selector = Categorical(
                 f"@{thread}:S:{option}-choice",
                 ["yes", "no"],
@@ -436,7 +430,9 @@ def build_space(path: str | Path) -> ConfigurationSpace:
                 option_parameters[option] = compound_parent
             continue
 
-        if definition["type"] == "categorical" and isinstance(definition["choices"], dict):
+        if definition["type"] == "categorical" and isinstance(
+            definition["choices"], dict
+        ):
             choices = list(definition["choices"])
             selector = categorical_parameter(
                 f"@{thread}:0:{option}", definition, choices

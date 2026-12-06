@@ -9,7 +9,7 @@ from smac.runner.abstract_runner import AbstractRunner
 
 
 def load_tae_class(plugin_path: str | Path) -> type[AbstractRunner]:
-    """Load the sole class defined in a Python target runner file."""
+    """Load the sole TAE class defined in a Python file."""
     path = Path(plugin_path)
     if not path.is_file():
         raise ValueError(f"TAE class file does not exist: {path}")

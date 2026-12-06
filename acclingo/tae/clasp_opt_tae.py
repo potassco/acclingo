@@ -9,7 +9,7 @@ from acclingo.tae.quality import calculate_quality_cost
 
 
 class ClaspOptTAE(ClaspTAE):
-    """Clasp target runner that optimizes an instance-specific quality bound."""
+    """Clasp TAE that optimizes an instance-specific quality bound."""
 
     allowed_options = ClaspTAE.allowed_options | {"cost_function", "best_known"}
 

@@ -224,8 +224,6 @@ def make_clasp_tae(tmp_path: Path, misc=None) -> ClaspTAE:
     return ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver", misc=misc)
 
 
-
-
 def test_run_passes_configuration_values_as_discrete_arguments(monkeypatch, tmp_path):
     runner = make_clasp_tae(tmp_path)
     captured = {}

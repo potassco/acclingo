@@ -15,7 +15,7 @@ __license__ = "BSD"
 
 
 class ACClingo:
-    """Application entry point for configuring and optimizing a target runner."""
+    """Application entry point for configuring target algorithms with a TAE."""
 
     def main(self, argv: Sequence[str] | None = None) -> Configuration:
         """Run ACClingo and return the incumbent configuration.

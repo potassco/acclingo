@@ -44,13 +44,7 @@ def test_load_default_parameter_space_from_package_resources():
 
 def test_load_parameter_space_compiles_nested_yaml():
     repository_root = Path(__file__).resolve().parents[1]
-    yaml_path = (
-        repository_root
-        / "acclingo"
-        / "resources"
-        / "pcs"
-        / "all_params.yaml"
-    )
+    yaml_path = repository_root / "acclingo" / "resources" / "pcs" / "all_params.yaml"
 
     parameter_space = load_parameter_space(yaml_path)
 

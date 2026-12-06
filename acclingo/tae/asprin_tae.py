@@ -4,7 +4,7 @@ from acclingo.tae.clasp_tae import ClaspTAE
 
 
 class AsprinTAE(ClaspTAE):
-    """Clingo target runner that requires an optimal or final asprin result."""
+    """Asprin TAE that requires an optimal or final result."""
 
     def evaluate_result(
         self,
