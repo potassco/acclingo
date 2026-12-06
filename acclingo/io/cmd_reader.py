@@ -17,18 +17,15 @@ class RunConfiguration:
 
     instance_dir: str | Path | list[str]
     fn_suffix: str
-    cutoff: int
     memlimit: int
-    ac_budget: float
     par_factor: float
     binary: str
     pcs_file: str | Path | None
-    output_dir: Path
     runsolver: str
     tae_class: str
-    seed: int
     verbose_level: int
     tae_args: dict[str, Any]
+    scenario: dict[str, Any]
 
 
 class CMDReader:
@@ -74,19 +71,17 @@ class CMDReader:
 
         defaults = {
             "fn_suffix": ".*",
-            "cutoff": 10,
             "memlimit": 2048,
-            "ac_budget": 360.0,
             "par_factor": 10.0,
             "binary": "clingo",
             "pcs_file": None,
-            "output_dir": Path("smac_output"),
             "runsolver": "runsolver",
-            "seed": 12345,
             "verbose_level": "INFO",
         }
         yaml_names = {name: name.replace("_", "-") for name in defaults}
-        general_keys = set(yaml_names.values()).union({"instance-dir", "tae"})
+        general_keys = set(yaml_names.values()).union(
+            {"instance-dir", "scenario", "tae"}
+        )
         unknown = sorted(set(yaml_settings) - general_keys)
         if unknown:
             raise ValueError("Unknown general setting(s): " + ", ".join(unknown))
@@ -94,6 +89,17 @@ class CMDReader:
         instance_dir = yaml_settings.get("instance-dir")
         if not instance_dir:
             raise ValueError("Missing required setting: instance-dir")
+
+        scenario_mapping = yaml_settings.get("scenario", {})
+        if not isinstance(scenario_mapping, dict):
+            raise TypeError("Setting 'scenario' must be a mapping")
+        scenario_mapping = {
+            "seed": 12345,
+            "walltime_limit": 360.0,
+            "runtime_cutoff": 10,
+            "output_directory": Path("smac_output").resolve(),
+            **scenario_mapping,
+        }
 
         tae_mapping = yaml_settings.get("tae")
         if tae_mapping is None:
@@ -117,14 +123,14 @@ class CMDReader:
             key: value for key, value in tae_mapping.items() if key != "class"
         }
         merged["instance_dir"] = instance_dir
+        merged["scenario"] = scenario_mapping
 
         self._validate_types(merged)
 
         if not isinstance(merged["instance_dir"], list):
             merged["instance_dir"] = self._resolve_known_path(merged["instance_dir"])
-        for name in ("pcs_file", "output_dir"):
-            if merged[name]:
-                merged[name] = self._resolve_known_path(merged[name])
+        if merged["pcs_file"]:
+            merged["pcs_file"] = self._resolve_known_path(merged["pcs_file"])
         merged["tae_class"] = str(self._resolve_known_path(tae_class))
 
         for name in ("binary", "runsolver"):
@@ -153,22 +159,18 @@ class CMDReader:
         return Path(value).expanduser().resolve()
 
     def _validate_types(self, values: dict[str, Any]) -> None:
-        integer_names = ("cutoff", "memlimit", "seed")
+        integer_names = ("memlimit",)
         for name in integer_names:
             value = values[name]
             if isinstance(value, bool) or not isinstance(value, int):
                 raise TypeError(f"Setting '{name}' must be an integer")
-        float_names = ("ac_budget", "par_factor")
+        float_names = ("par_factor",)
         for name in float_names:
             value = values[name]
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise TypeError(f"Setting '{name}' must be a number")
-        if values["cutoff"] < 1:
-            raise ValueError("Setting 'cutoff' must be greater than zero")
         if values["memlimit"] < 1:
             raise ValueError("Setting 'memlimit' must be greater than zero")
-        if values["ac_budget"] < 0:
-            raise ValueError("Setting 'ac-budget' must not be negative")
         if values["par_factor"] < 1:
             raise ValueError("Setting 'par-factor' must be at least 1")
         if values["verbose_level"] not in {

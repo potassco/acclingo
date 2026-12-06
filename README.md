@@ -16,7 +16,7 @@ You should have received a copy of the 3-clause BSD license along with this prog
 
 # Installation
 
-`acclingo` only requires `SMAC3` to be installed, sources and documentation can be found here: https://github.com/automl/SMAC3. 
+Installing `acclingo` also installs its Python dependencies, including SMAC3 and clingo.
 
 # Development
 
@@ -70,38 +70,47 @@ acclingo --config run.yaml
 | --- | --- | --- |
 | `instance-dir` | Required | Directory, instance-list file, or YAML list of instance paths. |
 | `fn-suffix` | `.*` | Glob suffix for files in an instance directory, for example `.lp`. |
-| `cutoff` | `10` | Per-trial time limit in seconds, a positive integer. |
 | `memlimit` | `2048` | Per-trial memory limit in MB, a positive integer. |
-| `ac-budget` | `360` | Overall wall-clock budget in seconds, nonnegative. |
 | `par-factor` | `10` | Penalty factor for unsuccessful runs, at least 1. |
 | `binary` | `clingo` | Solver executable name or path. |
 | `pcs-file` | packaged space | Path to an alternative parameter-space file. |
-| `output-dir` | `smac_output` | SMAC output directory. |
 | `runsolver` | `runsolver` | Resource-monitor executable name or path. |
-| `seed` | `12345` | Integer optimization seed. |
 | `verbose-level` | `INFO` | `INFO` or `DEBUG`. |
+| `scenario` | `{}` | SMAC `Scenario` options passed as a YAML mapping, including `seed`, `walltime_limit`, `runtime_cutoff`, `output_directory`, and `objectives`. |
 | `tae` | Required | Runner selection and options; `class` must be a Python file path. |
 
 The packaged parameter space targets clingo 5. Relative shared paths, including instance-list entries, are resolved from the working directory where ACClingo is called, not from the YAML file's directory. TAE options are passed through unchanged; the shipped TAEs resolve `encoding` and `best_known` from the working directory when the runner is initialized. Explicit `binary` and `runsolver` settings are checked for executable availability. We recommend using absolute paths.
 
+In `scenario`, `walltime_limit` is the total wall-clock budget for the optimization run, in seconds. `runtime_cutoff` is the maximum wall-clock time allowed for each individual solver trial, in seconds. The remaining Scenario parameters are documented in the [SMAC Scenario API](https://automl.github.io/SMAC3/latest/api/scenario.html).
+
 ## External dependencies
 
-`clingo` and `runsolver` are external executables. They are not bundled with ACClingo. Select them with the YAML `binary` and `runsolver` settings using paths or executable names available in the caller's environment. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.
+ACClingo installs the clingo Python package, but its runners currently require a separate `clingo` executable and a `runsolver` executable. Select them with the YAML `binary` and `runsolver` settings using paths or executable names available in the caller's environment. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.
 
 # Simple Example
 This example assumes `clingo` and `runsolver` are installed. From the repository root, use the following configuration in `run.yaml` to optimize solving time with a 10-second cutoff and 180-second total budget:
 
 ```yaml
 instance-dir: test-domain/instances
-cutoff: 10
-ac-budget: 180
+scenario:
+  objectives: runtime
+  seed: 12345
+  walltime_limit: 180
+  runtime_cutoff: 10
+  output_directory: smac_output/simple
 tae:
   class: acclingo/tae/clasp_tae.py
   encoding: test-domain/blocks-encoding.lp
 ```
 
-Run `acclingo --config run.yaml` from the repository root.
+The `scenario` mapping accepts SMAC `Scenario` keyword options and is merged after ACClingo's derived values. Scenario entries such as `seed`, `objectives`, `n_trials`, `walltime_limit`, `runtime_cutoff`, and `output_directory` take precedence.
 
+Run `acclingo --config run.yaml` from the repository root.
+The equivalent repository example is available at `examples/simple.yaml`:
+
+```bash
+uv run acclingo --config examples/simple.yaml
+```
 When acclingo finishes running it will print out the best configuration it found. Keep in mind that this configuration might still be the base configuration given by the pcs file.
 
 # Advanced Example
@@ -113,14 +122,23 @@ Instead of runtime, we optimize a cost function taking into account runtime and 
 instance-dir: <directory>
 fn-suffix: .gz
 binary: <solver>
-cutoff: <timeout>
-ac-budget: <timeout>
+scenario:
+  objectives: quality
+  walltime_limit: <timeout>
+  runtime_cutoff: <timeout>
+  output_directory: smac_output/advanced
 tae:
   class: acclingo/tae/clasp_opt_tae.py
   best_known: <csv file>
 ```
 
 The `quality` TAE expects a clingo-compatible solver and instances with optimization statements. It calculates cost using runtime and the best-known bound.
+
+The repository example is available at `examples/advanced.yaml`:
+
+```bash
+uv run acclingo --config examples/advanced.yaml
+```
 
 The `tae.best_known` CSV file should have instance names without extensions in the first column and best-known bounds in the second.
 

@@ -35,7 +35,7 @@ def test_cli_help_only_includes_config_option(capsys):
 def test_cli_main_delegates_config(monkeypatch, tmp_path):
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        "instance-dir: instances\ncutoff: 12\ntae:\n  class: runtime\n",
+        "instance-dir: instances\ntae:\n  class: runtime\n",
         encoding="utf-8",
     )
     received: list[str] | None = None
@@ -61,10 +61,13 @@ def test_cli_passes_settings_to_scenario_and_runner(monkeypatch, tmp_path):
     runner_file = tmp_path / "runner.py"
     config_path.write_text(
         f"instance-dir: {instance_directory}\n"
-        "seed: 17\n"
-        "ac-budget: 91\n"
-        "cutoff: 13\n"
-        f"output-dir: {tmp_path / 'output'}\n"
+        "scenario:\n"
+        "  seed: 17\n"
+        "  walltime_limit: 91\n"
+        "  runtime_cutoff: 13\n"
+        f"  output_directory: {tmp_path / 'output'}\n"
+        "  objectives: runtime\n"
+        "  n_trials: 7\n"
         f"tae:\n  class: {runner_file}\n  custom: value\n",
         encoding="utf-8",
     )
@@ -108,7 +111,9 @@ def test_cli_passes_settings_to_scenario_and_runner(monkeypatch, tmp_path):
         "seed": 17,
         "walltime_limit": 91,
         "runtime_cutoff": 13,
-        "output_directory": tmp_path / "output",
+        "output_directory": str(tmp_path / "output"),
+        "objectives": "runtime",
+        "n_trials": 7,
     }
     assert "objective" not in received["runner"]
     assert received["runner"]["misc"] == {"custom": "value"}

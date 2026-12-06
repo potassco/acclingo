@@ -34,7 +34,10 @@ def test_command_reader_applies_yaml_and_defaults(tmp_path, monkeypatch):
     (instance_directory / "one.lp").touch()
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        "instance-dir: instances\ncutoff: 12\nac-budget: 99\n"
+        "instance-dir: instances\n"
+        "scenario:\n"
+        "  runtime_cutoff: 12\n"
+        "  walltime_limit: 99\n"
         f"tae:\n  class: {RUNTIME_TAE}\n",
         encoding="utf-8",
     )
@@ -42,18 +45,18 @@ def test_command_reader_applies_yaml_and_defaults(tmp_path, monkeypatch):
     args, instances = CMDReader().read_cmd(["--config", str(config_path)])
 
     assert isinstance(args, RunConfiguration)
-    assert args.cutoff == 12
-    assert args.ac_budget == 99
+    assert args.scenario["runtime_cutoff"] == 12
+    assert args.scenario["walltime_limit"] == 99
     assert args.memlimit == 2048
     assert args.fn_suffix == ".*"
     assert args.par_factor == 10
     assert args.binary == "clingo"
     assert args.pcs_file is None
-    assert args.output_dir == tmp_path / "smac_output"
+    assert args.scenario["output_directory"] == (tmp_path / "smac_output").resolve()
     assert args.runsolver == "runsolver"
     assert args.tae_class == str(RUNTIME_TAE)
     assert args.tae_args == {}
-    assert args.seed == 12345
+    assert args.scenario["seed"] == 12345
     assert args.verbose_level == logging.INFO
     assert instances == [str(instance_directory / "one.lp")]
 
@@ -176,7 +179,7 @@ def test_command_reader_allows_class_without_tae_arguments(tmp_path):
         ("# comment\n", TypeError, "YAML mapping"),
         ("null\n", TypeError, "YAML mapping"),
         ("{}\n", ValueError, "Missing required setting: instance-dir"),
-        ("cutoff: 5\n", ValueError, "Missing required setting: instance-dir"),
+        ("runtime_cutoff: 5\n", ValueError, "Unknown general setting"),
         ("- instance.lp\n", TypeError, "YAML mapping"),
         ("instance-dir: [\n", ValueError, "Invalid YAML"),
     ],
@@ -185,6 +188,18 @@ def test_command_reader_rejects_invalid_config(tmp_path, contents, error_type, m
     config_path = tmp_path / "run.yaml"
     config_path.write_text(contents, encoding="utf-8")
     with pytest.raises(error_type, match=message):
+        CMDReader().read_cmd(["--config", str(config_path)])
+
+
+@pytest.mark.parametrize("legacy_key", ["seed", "ac-budget", "cutoff", "output-dir"])
+def test_command_reader_rejects_legacy_scenario_keys(tmp_path, legacy_key):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"instance-dir: [fixture.lp]\n{legacy_key}: value\ntae:\n  class: runtime\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"Unknown general setting\(s\):"):
         CMDReader().read_cmd(["--config", str(config_path)])
 
 
@@ -204,16 +219,17 @@ def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
     config_path.write_text(
         "instance-dir: instances\n"
         "fn-suffix: .lp\n"
-        "cutoff: 12\n"
         "memlimit: 512\n"
-        "ac-budget: 99\n"
         "par-factor: 3\n"
         "binary: clingo\n"
         "pcs-file: params.pcs\n"
-        "output-dir: results\n"
         "runsolver: runsolver\n"
-        "seed: 42\n"
         "verbose-level: DEBUG\n"
+        "scenario:\n"
+        "  runtime_cutoff: 12\n"
+        "  walltime_limit: 99\n"
+        "  output_directory: results\n"
+        "  seed: 42\n"
         f"tae:\n  class: {QUALITY_TAE}\n",
         encoding="utf-8",
     )
@@ -221,11 +237,16 @@ def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
     args, instances = CMDReader().read_cmd(["--config", str(config_path)])
 
     assert instances == [str(instance_directory / "one.lp")]
-    assert (args.fn_suffix, args.cutoff, args.memlimit) == (".lp", 12, 512)
-    assert (args.ac_budget, args.par_factor) == (99, 3)
-    assert (args.binary, args.runsolver, args.seed) == ("clingo", "runsolver", 42)
+    assert (args.fn_suffix, args.memlimit) == (".lp", 512)
+    assert args.par_factor == 3
+    assert (args.binary, args.runsolver) == ("clingo", "runsolver")
     assert args.pcs_file == tmp_path / "params.pcs"
-    assert args.output_dir == tmp_path / "results"
+    assert args.scenario == {
+        "seed": 42,
+        "walltime_limit": 99,
+        "runtime_cutoff": 12,
+        "output_directory": "results",
+    }
     assert args.verbose_level == logging.DEBUG
 
 
@@ -237,7 +258,8 @@ def test_command_reader_resolves_yaml_paths_from_cwd(tmp_path, monkeypatch):
     config_path.write_text(
         "instance-dir: [instances/one.lp]\n"
         "pcs-file: params.pcs\n"
-        "output-dir: results\n"
+        "scenario:\n"
+        "  output_directory: results\n"
         "binary: ./clingo\n"
         "runsolver: ./runsolver\n"
         "tae:\n"
@@ -249,7 +271,7 @@ def test_command_reader_resolves_yaml_paths_from_cwd(tmp_path, monkeypatch):
 
     assert instances == [str(tmp_path / "instances" / "one.lp")]
     assert args.pcs_file == tmp_path / "params.pcs"
-    assert args.output_dir == tmp_path / "results"
+    assert args.scenario["output_directory"] == "results"
     assert args.binary == str(tmp_path / "clingo")
     assert args.runsolver == str(tmp_path / "runsolver")
     assert args.tae_class == str(tmp_path / "custom_plugin.py")
@@ -577,10 +599,10 @@ def test_command_reader_rejects_unknown_yaml_setting_and_invalid_type(tmp_path):
 
     invalid_config = tmp_path / "invalid.yaml"
     invalid_config.write_text(
-        f"instance-dir: instances\ncutoff: lots\ntae:\n  class: {RUNTIME_TAE}\n",
+        f"instance-dir: instances\nscenario: []\ntae:\n  class: {RUNTIME_TAE}\n",
         encoding="utf-8",
     )
-    with pytest.raises(TypeError, match="cutoff"):
+    with pytest.raises(TypeError, match="scenario"):
         CMDReader().read_cmd(["--config", str(invalid_config)])
 
 
@@ -645,9 +667,12 @@ def test_command_reader_returns_flat_instances_and_modern_scenario_inputs(
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         f"instance-dir: {instance_directory}\n"
-        "ac-budget: 42\n"
-        "cutoff: 7\n"
-        f"output-dir: {tmp_path / 'smac-output'}\n"
+        "scenario:\n"
+        "  walltime_limit: 42\n"
+        "  runtime_cutoff: 7\n"
+        f"  output_directory: {tmp_path / 'smac-output'}\n"
+        "  objectives: runtime\n"
+        "  n_trials: 7\n"
         f"tae:\n  class: {RUNTIME_TAE}\n",
         encoding="utf-8",
     )
@@ -659,10 +684,15 @@ def test_command_reader_returns_flat_instances_and_modern_scenario_inputs(
     args, instances = CMDReader().read_cmd()
 
     assert instances == [str(instance_path)]
-    assert args.ac_budget == 42
-    assert args.cutoff == 7
-    assert args.output_dir == tmp_path / "smac-output"
     assert args.runsolver == "runsolver"
+    assert args.scenario == {
+        "seed": 12345,
+        "walltime_limit": 42,
+        "runtime_cutoff": 7,
+        "output_directory": str(tmp_path / "smac-output"),
+        "objectives": "runtime",
+        "n_trials": 7,
+    }
 
 
 def test_facade_runs_clasp_abstract_runner_and_returns_incumbent(monkeypatch, tmp_path):

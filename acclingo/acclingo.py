@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable, Sequence
-from typing import cast
+from typing import Any, cast
 
 from ConfigSpace import Configuration
 from smac import AlgorithmConfigurationFacade, Scenario
@@ -37,14 +37,12 @@ class ACClingo:
         root_logger.setLevel(args_.verbose_level)
 
         parameter_space = load_parameter_space(args_.pcs_file)
-        scenario = Scenario(
-            configspace=parameter_space,
-            instances=instances,
-            seed=args_.seed,
-            walltime_limit=args_.ac_budget,
-            runtime_cutoff=args_.cutoff,
-            output_directory=args_.output_dir,
-        )
+        scenario_options = {
+            "configspace": parameter_space,
+            "instances": instances,
+        }
+        scenario_options.update(args_.scenario)
+        scenario = Scenario(**cast(Any, scenario_options))
         runner = runner_class(
             scenario,
             ta_bin=args_.binary,
