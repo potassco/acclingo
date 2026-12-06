@@ -6,6 +6,10 @@ from pathlib import Path
 from ConfigSpace import Configuration, ConfigurationSpace
 from ConfigSpace.read_and_write.pcs import read
 
+_FLAGS_WITHOUT_NEGATION = frozenset(
+    {"learn-explicit", "eq-dfs", "no-gamma", "update-act"}
+)
+
 
 def parse_configuration_options(config: Mapping[str, object]) -> list[str]:
     """Convert a configuration mapping into clingo option arguments, one per item."""
@@ -26,6 +30,8 @@ def parse_configuration_options(config: Mapping[str, object]) -> list[str]:
             if parts[1] == "S":
                 continue
             if value == "no":
+                if parameter_name in _FLAGS_WITHOUT_NEGATION:
+                    continue
                 parameter_name = f"no-{parameter_name}"
                 value = ""
             elif value == "yes":

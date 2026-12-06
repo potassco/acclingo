@@ -13,6 +13,7 @@ from acclingo.configspace import (
     configuration_to_solver_options,
     format_incumbent_command,
     load_parameter_space,
+    parse_configuration_options,
 )
 
 PARAMETER_FILES = (
@@ -99,3 +100,19 @@ def test_format_incumbent_command_includes_solver_binary():
     configuration = Configuration(parameter_space, values={"@0:F:backprop": "yes"})
 
     assert format_incumbent_command(configuration, "clingo") == "clingo --backprop"
+
+
+def test_configuration_options_omit_flags_without_negative_forms():
+    config = {
+        "@0:F:learn-explicit": "no",
+        "@0:F:eq-dfs": "no",
+        "@0:F:no-gamma": "no",
+        "@1:F:update-act": "no",
+        "@0:F:backprop": "no",
+        "@1:F:local-restarts": "no",
+    }
+
+    assert parse_configuration_options(config) == [
+        "--no-backprop",
+        "--no-local-restarts",
+    ]
