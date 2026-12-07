@@ -2,12 +2,11 @@ import csv
 import math
 
 import pytest
-from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
-from smac import Scenario
 from smac.runhistory.enumerations import StatusType
 
 from acclingo.tae.clasp_opt_tae import ClaspOptTAE
 from acclingo.tae.quality import calculate_quality_cost
+from tests.scenarios import make_scenario
 
 
 def test_diverse_cost_scales_runtime_by_quality_difference():
@@ -29,13 +28,13 @@ def test_deep_cost_combines_normalized_runtime_and_quality():
         cost_function="deep",
         status=StatusType.SUCCESS,
         runtime=5,
-        quality=100,
+        quality=200,
         cutoff=10,
         par_factor=10,
         best_known=200,
     )
 
-    assert cost == 0.5
+    assert cost == 1.5
 
 
 def test_deep_zero_quality_uses_legacy_fallback():
@@ -80,14 +79,8 @@ def test_quality_runner_uses_instance_bound_and_legacy_formula(tmp_path):
     bounds_path = tmp_path / "bounds.csv"
     with bounds_path.open("w", encoding="utf-8", newline="") as bounds_file:
         csv.writer(bounds_file).writerow(["fixture.lp", "200"])
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture.lp"],
-        objectives="quality",
-        runtime_cutoff=10,
-        output_directory=tmp_path / "output",
+    scenario = make_scenario(
+        tmp_path / "output", instance="fixture.lp", objective="quality"
     )
     runner = ClaspOptTAE(
         scenario,
@@ -97,23 +90,18 @@ def test_quality_runner_uses_instance_bound_and_legacy_formula(tmp_path):
     )
 
     result = runner.evaluate_result(
-        "OPTIMUM FOUND\nOptimization: 100\nTime : 5.00s\n",
+        "OPTIMUM FOUND\nOptimization: 200\nTime : 5.00s\n",
         "runsolver_walltime: 5.000\nrunsolver_cputime: 4.500\n",
         cutoff=10,
         instance="fixture.lp",
     )
 
-    assert result[:4] == (StatusType.SUCCESS, 0.5, 5.0, 4.5)
+    assert result[:4] == (StatusType.SUCCESS, 1.5, 5.0, 4.5)
 
 
 def test_quality_runner_requires_yaml_best_known(tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture.lp"],
-        objectives="quality",
-        output_directory=tmp_path / "output",
+    scenario = make_scenario(
+        tmp_path / "output", instance="fixture.lp", objective="quality", cutoff=None
     )
 
     with pytest.raises(ValueError, match=r"tae\.best_known"):
@@ -127,14 +115,8 @@ def test_quality_runner_requires_yaml_best_known(tmp_path):
 def test_quality_runner_rejects_missing_instance_bounds(tmp_path):
     bounds_path = tmp_path / "bounds.csv"
     bounds_path.write_text("other.lp,100\n", encoding="utf-8")
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture.lp"],
-        objectives="quality",
-        runtime_cutoff=10,
-        output_directory=tmp_path / "output",
+    scenario = make_scenario(
+        tmp_path / "output", instance="fixture.lp", objective="quality"
     )
 
     with pytest.raises(
@@ -151,14 +133,8 @@ def test_quality_runner_rejects_missing_instance_bounds(tmp_path):
 def test_quality_runner_accepts_bounds_without_instance_extension(tmp_path):
     bounds_path = tmp_path / "bounds.csv"
     bounds_path.write_text("fixture,100\n", encoding="utf-8")
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture.lp"],
-        objectives="quality",
-        runtime_cutoff=10,
-        output_directory=tmp_path / "output",
+    scenario = make_scenario(
+        tmp_path / "output", instance="fixture.lp", objective="quality"
     )
 
     runner = ClaspOptTAE(

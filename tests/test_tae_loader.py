@@ -3,11 +3,10 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
-from smac import Scenario
 from smac.runner.abstract_runner import AbstractRunner
 
 from acclingo.tae.loader import load_tae_class
+from tests.scenarios import make_scenario
 
 
 def test_load_tae_class_ignores_imported_classes_and_allows_helpers(tmp_path):
@@ -78,7 +77,7 @@ def test_load_tae_class_accepts_builtin_runner_files(
     options = {"best_known": str(bounds)} if requires_bounds else {}
 
     runner = runner_class(
-        make_scenario(tmp_path),
+        make_scenario(tmp_path / "output", cutoff=8),
         **{
             "ta_bin": "clingo",
             "runsolver_bin": "runsolver",
@@ -89,15 +88,3 @@ def test_load_tae_class_accepts_builtin_runner_files(
     )
 
     assert type(runner).__name__ == class_name
-
-
-def make_scenario(tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    return Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=8,
-        output_directory=tmp_path / "output",
-    )

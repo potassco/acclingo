@@ -45,6 +45,11 @@ make check
 Ruff uses a focused correctness and modern-syntax policy rather than every available rule.
 Test assertions and third-party typing limitations are handled with narrow, documented exceptions.
 
+Real-solver tests skip when clingo 5 or runsolver is unavailable. Set
+`ACCLINGO_CLINGO_BIN` and `ACCLINGO_RUNSOLVER_BIN` to executable paths when
+needed. Set `ACCLINGO_REQUIRE_REAL_SOLVER=1` to fail instead of skipping; CI uses
+this setting to require integration coverage.
+
 ## Supported environments
 
 Python 3.12 is the minimum supported version. Linux CI also tests Python 3.13; SMAC 2.4.1,

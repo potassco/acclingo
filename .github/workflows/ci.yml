@@ -41,4 +41,5 @@ jobs:
         env:
           ACCLINGO_CLINGO_BIN: /usr/bin/clingo
           ACCLINGO_RUNSOLVER_BIN: /usr/bin/runsolver
+          ACCLINGO_REQUIRE_REAL_SOLVER: "1"
         run: make check

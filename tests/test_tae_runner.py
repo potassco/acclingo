@@ -6,8 +6,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
-from smac import Scenario
 from smac.runhistory.dataclasses import TrialInfo
 from smac.runhistory.enumerations import StatusType
 from smac.runner.abstract_runner import AbstractRunner
@@ -15,6 +13,7 @@ from smac.runner.abstract_runner import AbstractRunner
 from acclingo.tae.clasp_tae import ClaspTAE
 from acclingo.tae.errors import FatalTAEError
 from acclingo.tae.runtime import evaluate_run_result
+from tests.scenarios import make_scenario
 
 
 def test_success_uses_observed_runtime_and_cpu_time():
@@ -34,6 +33,17 @@ def test_success_uses_observed_runtime_and_cpu_time():
     assert cpu_time == 1.1
     assert additional_info["quality"] == 42
     assert additional_info["exit_code"] == 10
+
+
+def test_success_reads_quality_from_clingo_statistics():
+    result = evaluate_run_result(
+        solver_output="OPTIMUM FOUND\nOptimization : 2\nTime : 0.10s\n",
+        runsolver_output="runsolver_walltime: 0.100\n",
+        cutoff=5,
+    )
+
+    assert result[0] is StatusType.SUCCESS
+    assert result[4]["quality"] == 2
 
 
 def test_timeout_uses_penalized_runtime_cost():
@@ -95,15 +105,7 @@ def test_abort_and_crash_have_distinct_failure_reasons():
 
 @pytest.mark.parametrize("memlimit", [0, -1])
 def test_clasp_tae_rejects_nonpositive_memory_limit(tmp_path, memlimit):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
 
     with pytest.raises(ValueError, match="memlimit"):
         ClaspTAE(
@@ -116,15 +118,7 @@ def test_clasp_tae_rejects_nonpositive_memory_limit(tmp_path, memlimit):
 
 @pytest.mark.parametrize("memlimit", [True, 512.0, "512", math.inf, math.nan])
 def test_clasp_tae_rejects_invalid_memory_limit_types(tmp_path, memlimit):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
 
     with pytest.raises(TypeError, match="memlimit"):
         ClaspTAE(
@@ -137,15 +131,7 @@ def test_clasp_tae_rejects_invalid_memory_limit_types(tmp_path, memlimit):
 
 @pytest.mark.parametrize("par_factor", [True, "5", None, math.inf, math.nan])
 def test_clasp_tae_rejects_invalid_penalty_factor_types(tmp_path, par_factor):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
 
     with pytest.raises((TypeError, ValueError), match="par_factor"):
         ClaspTAE(
@@ -158,15 +144,7 @@ def test_clasp_tae_rejects_invalid_penalty_factor_types(tmp_path, par_factor):
 
 @pytest.mark.parametrize("par_factor", [0, -1, 0.5])
 def test_clasp_tae_rejects_penalty_factor_below_one(tmp_path, par_factor):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
 
     with pytest.raises(ValueError, match="par_factor"):
         ClaspTAE(
@@ -179,15 +157,7 @@ def test_clasp_tae_rejects_penalty_factor_below_one(tmp_path, par_factor):
 
 @pytest.mark.parametrize("cutoff", [0, -1, math.inf, math.nan, True, "10"])
 def test_clasp_tae_rejects_invalid_scenario_cutoff(tmp_path, cutoff):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
     object.__setattr__(scenario, "runtime_cutoff", cutoff)
 
     with pytest.raises((TypeError, ValueError), match="runtime_cutoff"):
@@ -195,15 +165,7 @@ def test_clasp_tae_rejects_invalid_scenario_cutoff(tmp_path, cutoff):
 
 
 def test_clasp_tae_defaults_missing_scenario_cutoff(tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
     object.__setattr__(scenario, "runtime_cutoff", None)
 
     runner = ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
@@ -212,15 +174,7 @@ def test_clasp_tae_defaults_missing_scenario_cutoff(tmp_path):
 
 
 def make_clasp_tae(tmp_path: Path, misc=None) -> ClaspTAE:
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
     return ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver", misc=misc)
 
 
@@ -262,15 +216,7 @@ def test_run_passes_configuration_values_as_discrete_arguments(monkeypatch, tmp_
 
 
 def test_clasp_tae_uses_modern_runner_and_keeps_resource_limits(monkeypatch, tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
     runner = ClaspTAE(
         scenario,
         ta_bin="clingo",
@@ -296,15 +242,7 @@ def test_clasp_tae_uses_modern_runner_and_keeps_resource_limits(monkeypatch, tmp
 
 
 def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
     runner = ClaspTAE(
         scenario,
         ta_bin="clingo",
@@ -354,15 +292,7 @@ def test_clasp_tae_run_uses_modern_runner_signature(monkeypatch, tmp_path):
 
 
 def test_run_raises_fatal_error_when_runsolver_does_not_start(monkeypatch, tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
     runner = ClaspTAE(
         scenario,
         ta_bin="clingo",
@@ -392,15 +322,7 @@ def test_run_raises_fatal_error_when_runsolver_does_not_start(monkeypatch, tmp_p
     ids=["launch", "os-error", "runtime-error"],
 )
 def test_run_propagates_process_errors(monkeypatch, tmp_path, error):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
     runner = ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
 
     def fail_run(*args, **kwargs):
@@ -414,15 +336,7 @@ def test_run_propagates_process_errors(monkeypatch, tmp_path, error):
 
 
 def test_run_returns_crashed_when_output_is_invalid_utf8(monkeypatch, tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
     runner = ClaspTAE(
         scenario,
         ta_bin="clingo",
@@ -454,15 +368,7 @@ def test_run_returns_crashed_when_output_is_invalid_utf8(monkeypatch, tmp_path):
 
 
 def test_run_normalizes_byte_stderr_and_bounds_it(monkeypatch, tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
     runner = ClaspTAE(
         scenario,
         ta_bin="clingo",
@@ -489,15 +395,7 @@ def test_run_normalizes_byte_stderr_and_bounds_it(monkeypatch, tmp_path):
 
 
 def test_build_cmd_uses_argv_and_isolated_files(tmp_path, monkeypatch):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture instance;echo unsafe.lp"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path, instance="fixture instance;echo unsafe.lp")
     runner = ClaspTAE(
         scenario,
         ta_bin="python -m clingo",
@@ -535,15 +433,7 @@ def test_build_cmd_uses_argv_and_isolated_files(tmp_path, monkeypatch):
 def test_run_supports_compressed_instance_and_cleans_run_directory(
     tmp_path, monkeypatch
 ):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture.lp.gz"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path, instance="fixture.lp.gz")
     runner = ClaspTAE(
         scenario,
         ta_bin="clingo",
@@ -612,14 +502,7 @@ def _solver_crashes(command):
     "failure", [_raise_os_error, _runsolver_does_not_start, _solver_crashes]
 )
 def test_failed_trial_cleans_up_decompressed_instance(tmp_path, monkeypatch, failure):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path, instance=None)
     runner = ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
     compressed = tmp_path / "fixture.lp.gz"
     with gzip.open(compressed, "wb") as output:
@@ -647,14 +530,7 @@ def test_failed_trial_cleans_up_decompressed_instance(tmp_path, monkeypatch, fai
 def test_run_raises_fatal_error_for_unreadable_compressed_instance(
     tmp_path, monkeypatch, content
 ):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path, instance=None)
     runner = ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
     compressed = tmp_path / "broken.lp.gz"
     compressed.write_bytes(content)
@@ -669,14 +545,7 @@ def test_run_raises_fatal_error_for_unreadable_compressed_instance(
 
 
 def test_compressed_instance_is_streamed_with_bounded_memory(tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path, instance=None)
     runner = ClaspTAE(scenario, ta_bin="clingo", runsolver_bin="runsolver")
     payload_size = 16 * 1024 * 1024
     line = b"a :- not b.\n"
@@ -700,15 +569,7 @@ def test_compressed_instance_is_streamed_with_bounded_memory(tmp_path):
 
 
 def _submit_trial_runner(monkeypatch, tmp_path, solver_output, misc=None):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    scenario = Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path,
-    )
+    scenario = make_scenario(tmp_path)
     runner = ClaspTAE(
         scenario,
         ta_bin="clingo",
@@ -729,7 +590,7 @@ def _submit_trial_runner(monkeypatch, tmp_path, solver_output, misc=None):
 
     monkeypatch.setattr("acclingo.tae.clasp_tae.subprocess.run", fake_run)
     trial_info = TrialInfo(
-        config=parameter_space.get_default_configuration(),
+        config=scenario.configspace.get_default_configuration(),
         instance="fixture-instance",
         seed=3,
     )

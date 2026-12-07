@@ -8,6 +8,8 @@ from ConfigSpace import (
     ConfigurationSpace,
     UniformIntegerHyperparameter,
 )
+from ConfigSpace.exceptions import ForbiddenValueError
+from ConfigSpace.util import deactivate_inactive_hyperparameters
 
 from acclingo.configspace import (
     configuration_to_solver_options,
@@ -63,8 +65,41 @@ def test_load_parameter_space_preserves_ranges_conditions_and_forbidden_clauses(
     assert sat_prepro_iterations.upper == 50
     assert sat_prepro_iterations.log is True
     assert parameter_space["@0:F:backprop"].default_value == "yes"
-    assert len(parameter_space.conditions) == 122
-    assert len(parameter_space.forbidden_clauses) == 2
+
+
+def test_eq_dfs_is_active_only_when_eq_is_enabled():
+    parameter_space = load_parameter_space(None)
+    values = dict(parameter_space.get_default_configuration())
+    values.update({"@0:S:eq-choice": "yes", "@0:eq": 5, "@0:F:eq-dfs": "yes"})
+
+    enabled = deactivate_inactive_hyperparameters(values, parameter_space)
+    assert enabled["@0:F:eq-dfs"] == "yes"
+    assert "--eq-dfs" in configuration_to_solver_options(enabled).split()
+
+    values["@0:S:eq-choice"] = "no"
+    disabled = deactivate_inactive_hyperparameters(values, parameter_space)
+    assert "@0:F:eq-dfs" not in disabled
+    assert "--eq-dfs" not in configuration_to_solver_options(disabled).split()
+
+
+def test_deletion_growth_requires_deletion_to_be_enabled():
+    parameter_space = load_parameter_space(None)
+    values = dict(parameter_space.get_default_configuration())
+    values.update(
+        {
+            "@1:S:del-grow-choice": "yes",
+            "@1:1:grow-factor:del-grow": 1.1,
+            "@1:2:grow-size:del-grow": 20.0,
+            "@1:S:schedule-choice:del-grow": "no",
+        }
+    )
+    enabled = deactivate_inactive_hyperparameters(values, parameter_space)
+    assert enabled["@1:1:algorithm:deletion"] == "basic"
+    assert enabled["@1:S:del-grow-choice"] == "yes"
+
+    values["@1:1:algorithm:deletion"] = "no"
+    with pytest.raises(ForbiddenValueError, match="del-grow"):
+        deactivate_inactive_hyperparameters(values, parameter_space)
 
 
 def test_configuration_to_solver_options_formats_parameters():

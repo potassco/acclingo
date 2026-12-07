@@ -1,27 +1,14 @@
 from pathlib import Path
 
-from ConfigSpace import ConfigurationSpace, UniformIntegerHyperparameter
-from smac import Scenario
 from smac.runhistory.enumerations import StatusType
 
 from acclingo.tae.asprin_tae import AsprinTAE
-
-
-def make_scenario(tmp_path):
-    parameter_space = ConfigurationSpace()
-    parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
-    return Scenario(
-        parameter_space,
-        instances=["fixture-instance"],
-        objectives="runtime",
-        runtime_cutoff=10,
-        output_directory=tmp_path / "output",
-    )
+from tests.scenarios import make_scenario
 
 
 def make_runner(tmp_path, misc=None):
     return AsprinTAE(
-        make_scenario(tmp_path),
+        make_scenario(tmp_path / "output"),
         ta_bin="asprin",
         runsolver_bin="runsolver",
         par_factor=5,
