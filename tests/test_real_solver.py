@@ -91,7 +91,9 @@ def test_representative_params_configuration_runs_with_clingo_5(tmp_path):
     )
 
     repository_root = Path(__file__).resolve().parents[1]
-    parameter_space = load_parameter_space(repository_root / "pcs" / "all_params.pcs")
+    parameter_space = load_parameter_space(
+        repository_root / "acclingo" / "resources" / "pcs" / "all_params.yaml"
+    )
     default_configuration = parameter_space.get_default_configuration()
 
     non_default_configuration = parameter_space.get_default_configuration()

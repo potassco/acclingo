@@ -35,6 +35,7 @@ def test_command_reader_applies_yaml_and_defaults(tmp_path, monkeypatch):
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         "instance-dir: instances\n"
+        "pcs-file: params.yaml\n"
         "scenario:\n"
         "  runtime_cutoff: 12\n"
         "  walltime_limit: 99\n"
@@ -51,7 +52,7 @@ def test_command_reader_applies_yaml_and_defaults(tmp_path, monkeypatch):
     assert args.fn_suffix == ".*"
     assert args.par_factor == 10
     assert args.binary == "clingo"
-    assert args.pcs_file is None
+    assert args.pcs_file == tmp_path / "params.yaml"
     assert args.scenario["output_directory"] == (tmp_path / "smac_output").resolve()
     assert args.runsolver == "runsolver"
     assert args.tae_class == str(RUNTIME_TAE)
@@ -71,7 +72,8 @@ def test_command_reader_uses_yaml_instance_and_tae(tmp_path, monkeypatch):
     config_directory.mkdir()
     config_path = config_directory / "run.yaml"
     config_path.write_text(
-        "instance-dir: yaml-instances\ntae:\n  class: custom.py\n  mode: clasp\n",
+        "instance-dir: yaml-instances\npcs-file: params.yaml\n"
+        "tae:\n  class: custom.py\n  mode: clasp\n",
         encoding="utf-8",
     )
 
@@ -89,7 +91,8 @@ def test_custom_runner_with_builtin_filename_keeps_options_unchanged(
     monkeypatch.chdir(tmp_path)
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        "instance-dir: [instance.lp]\ntae:\n  class: clasp_tae.py\n"
+        "instance-dir: [instance.lp]\npcs-file: params.yaml\n"
+        "tae:\n  class: clasp_tae.py\n"
         "  encoding: relative/plugin.lp\n",
         encoding="utf-8",
     )
@@ -160,10 +163,22 @@ def test_command_reader_requires_tae_class(tmp_path, tae_yaml, error_type, messa
         CMDReader().read_cmd(["--config", str(config_path)])
 
 
-def test_command_reader_allows_class_without_tae_arguments(tmp_path):
+def test_command_reader_requires_pcs_file(tmp_path):
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         f"instance-dir: [instance.lp]\ntae:\n  class: {RUNTIME_TAE}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Missing required setting: pcs-file"):
+        CMDReader().read_cmd(["--config", str(config_path)])
+
+
+def test_command_reader_allows_class_without_tae_arguments(tmp_path):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text(
+        f"instance-dir: [instance.lp]\npcs-file: params.yaml\n"
+        f"tae:\n  class: {RUNTIME_TAE}\n",
         encoding="utf-8",
     )
 
@@ -207,7 +222,8 @@ def test_command_reader_rejects_legacy_scenario_keys(tmp_path, legacy_key):
 def test_command_reader_rejects_unsupported_intensifier(tmp_path):
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        "instance-dir: [fixture.lp]\nintensifier: Hyperband\ntae:\n  class: runtime\n",
+        "instance-dir: [fixture.lp]\npcs-file: params.yaml\n"
+        "intensifier: Hyperband\ntae:\n  class: runtime\n",
         encoding="utf-8",
     )
 
@@ -234,7 +250,7 @@ def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
         "memlimit: 512\n"
         "par-factor: 3\n"
         'binary: "python -m clingo"\n'
-        "pcs-file: params.pcs\n"
+        "pcs-file: params.yaml\n"
         "runsolver: runsolver\n"
         "verbose-level: DEBUG\n"
         "intensifier: SuccessiveHalving\n"
@@ -253,7 +269,7 @@ def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
     assert (args.fn_suffix, args.memlimit) == (".lp", 512)
     assert args.par_factor == 3
     assert (args.binary, args.runsolver) == ("python -m clingo", "runsolver")
-    assert args.pcs_file == tmp_path / "params.pcs"
+    assert args.pcs_file == tmp_path / "params.yaml"
     assert args.scenario == {
         "seed": 42,
         "walltime_limit": 99,
@@ -271,7 +287,7 @@ def test_command_reader_resolves_yaml_paths_from_cwd(tmp_path, monkeypatch):
     config_path = config_directory / "run.yaml"
     config_path.write_text(
         "instance-dir: [instances/one.lp]\n"
-        "pcs-file: params.pcs\n"
+        "pcs-file: params.yaml\n"
         "scenario:\n"
         "  output_directory: results\n"
         "binary: ./clingo\n"
@@ -284,7 +300,7 @@ def test_command_reader_resolves_yaml_paths_from_cwd(tmp_path, monkeypatch):
     args, instances = CMDReader().read_cmd(["--config", str(config_path)])
 
     assert instances == [str(tmp_path / "instances" / "one.lp")]
-    assert args.pcs_file == tmp_path / "params.pcs"
+    assert args.pcs_file == tmp_path / "params.yaml"
     assert args.scenario["output_directory"] == "results"
     assert args.binary == str(tmp_path / "clingo")
     assert args.runsolver == str(tmp_path / "runsolver")
@@ -302,6 +318,7 @@ def test_command_reader_preserves_custom_tae_options(tmp_path, monkeypatch):
     config = tmp_path / "run.yaml"
     config.write_text(
         "instance-dir: .\n"
+        "pcs-file: params.yaml\n"
         f"runsolver: {runsolver}\n"
         "tae:\n"
         "  class: custom_plugin.py\n"
@@ -354,8 +371,8 @@ def test_command_reader_rejects_unknown_and_abbreviated_options(tmp_path):
         ("--run-obj", "runtime"),
         ("--run-objective", "runtime"),
         ("--solver", "clingo"),
-        ("-p", "params.pcs"),
-        ("--parameter-space", "params.pcs"),
+        ("-p", "params.yaml"),
+        ("--parameter-space", "params.yaml"),
         ("-O", "output"),
         ("-r", "runsolver"),
         ("--tae", "runtime"),
@@ -424,7 +441,8 @@ def test_builtin_runner_rejects_unknown_tae_yaml_names(
     (instance_directory / "one.lp").touch()
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        f"instance-dir: instances\ntae:\n  class: {RUNTIME_TAE}\n  {legacy_setting}: ignored\n",
+        f"instance-dir: instances\npcs-file: params.yaml\n"
+        f"tae:\n  class: {RUNTIME_TAE}\n  {legacy_setting}: ignored\n",
         encoding="utf-8",
     )
 
@@ -485,6 +503,7 @@ def test_command_reader_preserves_tae_settings(tmp_path, monkeypatch, prefix):
     config_path = config_directory / "run.yaml"
     config_path.write_text(
         "instance-dir: instances\n"
+        "pcs-file: params.yaml\n"
         "tae:\n"
         f"  class: {QUALITY_TAE}\n"
         f"  encoding: {prefix}encoding.lp\n"
@@ -530,7 +549,8 @@ def test_builtin_runner_rejects_invalid_tae_settings(tmp_path, monkeypatch):
 
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        f"instance-dir: instances\ntae:\n  class: {RUNTIME_TAE}\n  extra_args: --heuristic=domain\n",
+        f"instance-dir: instances\npcs-file: params.yaml\n"
+        f"tae:\n  class: {RUNTIME_TAE}\n  extra_args: --heuristic=domain\n",
         encoding="utf-8",
     )
 
@@ -557,7 +577,7 @@ def test_runtime_runner_rejects_quality_settings(tmp_path, monkeypatch):
     bounds.write_text("one.lp,100\n", encoding="utf-8")
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        "instance-dir: instances\ntae:\n"
+        "instance-dir: instances\npcs-file: params.yaml\ntae:\n"
         f"  class: {RUNTIME_TAE}\n  best_known: bounds.csv\n",
         encoding="utf-8",
     )
@@ -586,6 +606,7 @@ def test_command_reader_accepts_tae_quality_options(tmp_path, monkeypatch):
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         "instance-dir: instances\n"
+        "pcs-file: params.yaml\n"
         "tae:\n"
         f"  class: {QUALITY_TAE}\n"
         "  cost_function: deep\n"
@@ -632,7 +653,9 @@ def test_command_reader_resolves_instance_list_entries_relative_to_cwd(
     list_path.write_text("nested.lp\n", encoding="utf-8")
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        f"instance-dir: {list_path}\ntae:\n  class: {RUNTIME_TAE}\n", encoding="utf-8"
+        f"instance-dir: {list_path}\npcs-file: params.yaml\n"
+        f"tae:\n  class: {RUNTIME_TAE}\n",
+        encoding="utf-8",
     )
 
     args, instances = CMDReader().read_cmd(["--config", str(config_path)])
@@ -681,6 +704,7 @@ def test_command_reader_returns_flat_instances_and_modern_scenario_inputs(
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
         f"instance-dir: {instance_directory}\n"
+        "pcs-file: params.yaml\n"
         "scenario:\n"
         "  walltime_limit: 42\n"
         "  runtime_cutoff: 7\n"

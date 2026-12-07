@@ -1,4 +1,5 @@
 instance-dir: test-domain/instances
+pcs-file: acclingo/resources/pcs/all_params.yaml
 binary: clingo
 runsolver: acclingo/resources/runsolver
 scenario:

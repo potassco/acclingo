@@ -16,11 +16,7 @@ from acclingo.configspace import (
     parse_configuration_options,
 )
 
-PARAMETER_FILES = (
-    "all_params.pcs",
-    "all_params_disc.pcs",
-    "limited_params.pcs",
-)
+PARAMETER_FILES = ("all_params.yaml",)
 
 
 @pytest.mark.parametrize("parameter_file", PARAMETER_FILES)
@@ -56,18 +52,18 @@ def test_load_parameter_space_compiles_nested_yaml():
 def test_load_parameter_space_preserves_ranges_conditions_and_forbidden_clauses():
     repository_root = Path(__file__).resolve().parents[1]
     parameter_space = load_parameter_space(
-        repository_root / "acclingo" / "resources" / "pcs" / "all_params.pcs"
+        repository_root / "acclingo" / "resources" / "pcs" / "all_params.yaml"
     )
 
     sat_prepro_iterations = cast(
         UniformIntegerHyperparameter,
-        parameter_space["@0:2:sat-prepro"],
+        parameter_space["@0:2:algorithm:choice-1:iterations:sat-prepro"],
     )
     assert sat_prepro_iterations.lower == 1
     assert sat_prepro_iterations.upper == 50
     assert sat_prepro_iterations.log is True
     assert parameter_space["@0:F:backprop"].default_value == "yes"
-    assert len(parameter_space.conditions) == 78
+    assert len(parameter_space.conditions) == 122
     assert len(parameter_space.forbidden_clauses) == 2
 
 

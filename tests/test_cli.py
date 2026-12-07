@@ -61,6 +61,7 @@ def test_cli_passes_settings_to_scenario_and_runner(monkeypatch, tmp_path):
     runner_file = tmp_path / "runner.py"
     config_path.write_text(
         f"instance-dir: {instance_directory}\n"
+        f"pcs-file: {tmp_path / 'params.yaml'}\n"
         "intensifier: SuccessiveHalving\n"
         "scenario:\n"
         "  seed: 17\n"
@@ -138,7 +139,8 @@ def test_cli_loads_custom_class_from_its_exact_file(monkeypatch, tmp_path):
     )
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        f"instance-dir: [instance.lp]\ntae:\n  class: {runner_file}\n  custom: value\n",
+        f"instance-dir: [instance.lp]\npcs-file: {tmp_path / 'params.yaml'}\n"
+        f"tae:\n  class: {runner_file}\n  custom: value\n",
         encoding="utf-8",
     )
     received = {}
@@ -187,7 +189,8 @@ def test_cli_runs_selected_tae_with_default_smac_objective(
         else ""
     )
     config_path.write_text(
-        f"instance-dir: [{instance}]\ntae:\n  class: {runner_file}\n" + tae_options,
+        f"instance-dir: [{instance}]\npcs-file: {tmp_path / 'params.yaml'}\n"
+        f"tae:\n  class: {runner_file}\n" + tae_options,
         encoding="utf-8",
     )
     parameter_space = ConfigurationSpace()
@@ -227,7 +230,9 @@ def test_cli_rejects_runner_alias(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     config_path = tmp_path / "run.yaml"
     config_path.write_text(
-        "instance-dir: [instance.lp]\ntae:\n  class: runtime\n", encoding="utf-8"
+        f"instance-dir: [instance.lp]\npcs-file: {tmp_path / 'params.yaml'}\n"
+        "tae:\n  class: runtime\n",
+        encoding="utf-8",
     )
 
     with pytest.raises(ValueError, match="TAE class file does not exist"):

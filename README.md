@@ -69,13 +69,15 @@ uv run acclingo --config run.yaml
 | `memlimit` | `2048` | Per-trial memory limit in MB, a positive integer. |
 | `par-factor` | `10` | Penalty factor for unsuccessful runs, at least 1. |
 | `binary` | `clingo` | Solver executable name, path, or command prefix, such as `"python -m clingo"`. |
-| `pcs-file` | packaged space | Path to an alternative parameter-space file. |
+| `pcs-file` | Required | Path to a YAML parameter-space file. |
 | `runsolver` | `runsolver` | Resource-monitor executable name or path. |
 | `verbose-level` | `INFO` | `INFO` or `DEBUG`. |
 | `scenario` | `{}` | SMAC `Scenario` options passed as a YAML mapping, including `seed`, `walltime_limit`, `runtime_cutoff`, `output_directory`, and `objectives`. |
 | `tae` | Required | Runner selection and options; `class` must be a Python file path. |
 
-The packaged parameter space targets clingo 5. Relative shared paths, including instance-list entries, are resolved from the working directory where ACClingo is called, not from the YAML file's directory. TAE options are passed through unchanged; the shipped TAEs resolve `encoding` and `best_known` from the working directory when the runner is initialized. For a `binary` command prefix, the first token is checked for executable availability. `runsolver` is checked as a single executable. We recommend using absolute paths when configuring executable paths.
+The repository examples use `acclingo/resources/pcs/all_params.yaml`, a parameter space targeting clingo 5. Relative shared paths, including the parameter-space file and instance-list entries, are resolved from the working directory where ACClingo is called, not from the YAML file's directory. TAE options are passed through unchanged; the shipped TAEs resolve `encoding` and `best_known` from the working directory when the runner is initialized. For a `binary` command prefix, the first token is checked for executable availability. `runsolver` is checked as a single executable. We recommend using absolute paths when configuring executable paths.
+
+The legacy `.pcs` files are deprecated and retained only as comparison references; use the YAML parameter-space file in configurations, examples, and tests.
 
 In `scenario`, `walltime_limit` is the total wall-clock budget for the optimization run, in seconds. `runtime_cutoff` is the maximum wall-clock time allowed for each individual solver trial, in seconds. The remaining Scenario parameters are documented in the [SMAC Scenario API](https://automl.github.io/SMAC3/latest/api/scenario.html).
 
@@ -88,6 +90,7 @@ The simple example optimizes solving time with a 10-second cutoff and 180-second
 
 ```yaml
 instance-dir: test-domain/instances
+pcs-file: acclingo/resources/pcs/all_params.yaml
 binary: clingo
 runsolver: acclingo/resources/runsolver
 scenario:
@@ -106,7 +109,7 @@ Run the example from the repository root:
 ```bash
 uv run acclingo --config examples/simple.yaml
 ```
-When acclingo finishes running it will print out the best configuration it found. Keep in mind that this configuration might still be the base configuration given by the pcs file.
+When acclingo finishes running it will print out the best configuration it found. Keep in mind that this configuration might still be the base configuration given by the YAML parameter-space file.
 
 # Advanced Example
 
@@ -115,6 +118,7 @@ Instead of runtime, we optimize a cost function taking into account runtime and 
 
 ```yaml
 instance-dir: test-domain/instances
+pcs-file: acclingo/resources/pcs/all_params.yaml
 binary: clingo
 runsolver: acclingo/resources/runsolver
 scenario:
@@ -146,6 +150,7 @@ Configure built-in runner settings in the nested `tae` mapping:
 
 ```yaml
 instance-dir: instances
+pcs-file: acclingo/resources/pcs/all_params.yaml
 binary: clingo
 tae:
   class: acclingo/tae/clasp_tae.py
@@ -159,6 +164,7 @@ For quality optimization, select `clasp_opt_tae.py` and provide the best-known b
 
 ```yaml
 instance-dir: instances
+pcs-file: acclingo/resources/pcs/all_params.yaml
 binary: clingo
 tae:
   class: acclingo/tae/clasp_opt_tae.py

@@ -21,7 +21,7 @@ class RunConfiguration:
     memlimit: int
     par_factor: float
     binary: str
-    pcs_file: str | Path | None
+    pcs_file: str | Path
     runsolver: str
     tae_class: str
     verbose_level: int
@@ -76,13 +76,12 @@ class CMDReader:
             "memlimit": 2048,
             "par_factor": 10.0,
             "binary": "clingo",
-            "pcs_file": None,
             "runsolver": "runsolver",
             "verbose_level": "INFO",
         }
         yaml_names = {name: name.replace("_", "-") for name in defaults}
         general_keys = set(yaml_names.values()).union(
-            {"instance-dir", "scenario", "tae", "intensifier"}
+            {"instance-dir", "pcs-file", "scenario", "tae", "intensifier"}
         )
         unknown = sorted(set(yaml_settings) - general_keys)
         if unknown:
@@ -116,10 +115,19 @@ class CMDReader:
         if not tae_class.strip():
             raise ValueError("Setting 'tae.class' must not be empty")
 
+        pcs_file = yaml_settings.get("pcs-file")
+        if pcs_file is None:
+            raise ValueError("Missing required setting: pcs-file")
+        if not isinstance(pcs_file, (str, Path)):
+            raise TypeError("Setting 'pcs-file' must be a path string")
+        if not str(pcs_file).strip():
+            raise ValueError("Setting 'pcs-file' must not be empty")
+
         merged: dict[str, Any] = {
             name: yaml_settings.get(yaml_names[name], default)
             for name, default in defaults.items()
         }
+        merged["pcs_file"] = pcs_file
         merged["tae_class"] = tae_class
         merged["intensifier"] = yaml_settings.get("intensifier")
         merged["tae_args"] = {
