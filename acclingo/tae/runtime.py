@@ -42,7 +42,7 @@ def evaluate_run_result(
         )
 
     exit_code = _read_number(r"^Child status:\s*(-?\d+)", runsolver_output)
-    quality = _read_number(r"Optimization:\s*(-?\d+(?:\.\d+)?)", solver_output)
+    quality = _read_number(r"Optimization\s*:\s*(-?\d+(?:\.\d+)?)", solver_output)
     normalized_solver_output = solver_output.upper()
 
     if re.search(
