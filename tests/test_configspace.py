@@ -100,6 +100,10 @@ def test_format_incumbent_command_includes_solver_binary():
     configuration = Configuration(parameter_space, values={"@0:F:backprop": "yes"})
 
     assert format_incumbent_command(configuration, "clingo") == "clingo --backprop"
+    assert (
+        format_incumbent_command(configuration, "python -m clingo")
+        == "python -m clingo --backprop"
+    )
 
 
 def test_configuration_options_omit_flags_without_negative_forms():

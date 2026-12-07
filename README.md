@@ -14,9 +14,17 @@ You should have received a copy of the 3-clause BSD license along with this prog
 
 `acclingo` relies on `SMAC3` to automatically optimize parameter configurations of `clingo` and `clingo`-based systems given a set of instances and a performance measure.
 
-# Installation
+# Quick start
 
-Installing `acclingo` also installs its Python dependencies, including SMAC3 and clingo.
+With `uv`, Python 3.12 or newer, and a `clingo` executable on `PATH`, set up the project and run the included example from the repository root:
+
+```sh
+make install
+clingo --version
+uv run acclingo --config examples/simple.yaml
+```
+
+The example uses the clingo Python module installed with the project and the repository's `runsolver` resource monitor. Its paths are relative to the repository root.
 
 # Development
 
@@ -47,19 +55,12 @@ Use `uv run pytest -q` for the suite, `uv run ruff format --check .` and
 `uv run ruff check .` for style checks, and `uv run ty check --python "$(uv run python -c 'import sys; print(sys.executable)')"`
 for type checking.
 
-# Usage
-
-Install ACClingo and expose the `acclingo` command:
-
-```
-python -m pip install .
-acclingo --help
-```
+# Running ACClingo
 
 All run settings are read from a YAML file. Pass its location when starting optimization:
 
 ```sh
-acclingo --config run.yaml
+uv run acclingo --config run.yaml
 ```
 
 `--config` is the only run configuration option; `--help` displays usage information. TAE settings are grouped under `tae`, with the runner file path in `tae.class`.
@@ -72,26 +73,28 @@ acclingo --config run.yaml
 | `fn-suffix` | `.*` | Glob suffix for files in an instance directory, for example `.lp`. |
 | `memlimit` | `2048` | Per-trial memory limit in MB, a positive integer. |
 | `par-factor` | `10` | Penalty factor for unsuccessful runs, at least 1. |
-| `binary` | `clingo` | Solver executable name or path. |
+| `binary` | `clingo` | Solver executable name, path, or command prefix, such as `"python -m clingo"`. |
 | `pcs-file` | packaged space | Path to an alternative parameter-space file. |
 | `runsolver` | `runsolver` | Resource-monitor executable name or path. |
 | `verbose-level` | `INFO` | `INFO` or `DEBUG`. |
 | `scenario` | `{}` | SMAC `Scenario` options passed as a YAML mapping, including `seed`, `walltime_limit`, `runtime_cutoff`, `output_directory`, and `objectives`. |
 | `tae` | Required | Runner selection and options; `class` must be a Python file path. |
 
-The packaged parameter space targets clingo 5. Relative shared paths, including instance-list entries, are resolved from the working directory where ACClingo is called, not from the YAML file's directory. TAE options are passed through unchanged; the shipped TAEs resolve `encoding` and `best_known` from the working directory when the runner is initialized. Explicit `binary` and `runsolver` settings are checked for executable availability. We recommend using absolute paths.
+The packaged parameter space targets clingo 5. Relative shared paths, including instance-list entries, are resolved from the working directory where ACClingo is called, not from the YAML file's directory. TAE options are passed through unchanged; the shipped TAEs resolve `encoding` and `best_known` from the working directory when the runner is initialized. For a `binary` command prefix, the first token is checked for executable availability. `runsolver` is checked as a single executable. We recommend using absolute paths when configuring executable paths.
 
 In `scenario`, `walltime_limit` is the total wall-clock budget for the optimization run, in seconds. `runtime_cutoff` is the maximum wall-clock time allowed for each individual solver trial, in seconds. The remaining Scenario parameters are documented in the [SMAC Scenario API](https://automl.github.io/SMAC3/latest/api/scenario.html).
 
 ## External dependencies
 
-ACClingo installs the clingo Python package, but its runners currently require a separate `clingo` executable and a `runsolver` executable. Select them with the YAML `binary` and `runsolver` settings using paths or executable names available in the caller's environment. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.
+ACClingo installs the clingo Python package, but the normal examples expect a `clingo` executable on `PATH`. If you only have the Python module and no executable, set `binary: "python -m clingo"`; command prefixes are split into arguments without using a shell. The runners also need `runsolver`, a resource-monitor executable. The repository examples use the checked-in `acclingo/resources/runsolver`; when running outside a repository checkout, provide an available executable with the `runsolver` setting. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.
 
 # Simple Example
-This example assumes `clingo` and `runsolver` are installed. From the repository root, use the following configuration in `run.yaml` to optimize solving time with a 10-second cutoff and 180-second total budget:
+The simple example optimizes solving time with a 10-second cutoff and 180-second total budget:
 
 ```yaml
 instance-dir: test-domain/instances
+binary: clingo
+runsolver: acclingo/resources/runsolver
 scenario:
   objectives: runtime
   seed: 12345
@@ -105,8 +108,7 @@ tae:
 
 The `scenario` mapping accepts SMAC `Scenario` keyword options and is merged after ACClingo's derived values. Scenario entries such as `seed`, `objectives`, `n_trials`, `walltime_limit`, `runtime_cutoff`, and `output_directory` take precedence.
 
-Run `acclingo --config run.yaml` from the repository root.
-The equivalent repository example is available at `examples/simple.yaml`:
+Run the example from the repository root:
 
 ```bash
 uv run acclingo --config examples/simple.yaml
@@ -119,17 +121,20 @@ We provide the following example enabling algorithm configuration for instances 
 Instead of runtime, we optimize a cost function taking into account runtime and quality of solution relative to a best known bound.
 
 ```yaml
-instance-dir: <directory>
-fn-suffix: .gz
-binary: <solver>
+instance-dir: test-domain/instances
+binary: clingo
+runsolver: acclingo/resources/runsolver
 scenario:
   objectives: quality
-  walltime_limit: <timeout>
-  runtime_cutoff: <timeout>
+  seed: 12345
+  walltime_limit: 180
+  runtime_cutoff: 10
   output_directory: smac_output/advanced
 tae:
   class: acclingo/tae/clasp_opt_tae.py
-  best_known: <csv file>
+  encoding: test-domain/optimize.lp
+  cost_function: deep
+  best_known: test-domain/bestbounds.csv
 ```
 
 The `quality` TAE expects a clingo-compatible solver and instances with optimization statements. It calculates cost using runtime and the best-known bound.
@@ -148,6 +153,7 @@ Configure built-in runner settings in the nested `tae` mapping:
 
 ```yaml
 instance-dir: instances
+binary: clingo
 tae:
   class: acclingo/tae/clasp_tae.py
   encoding: encodings/problem.lp
@@ -160,6 +166,7 @@ For quality optimization, select `clasp_opt_tae.py` and provide the best-known b
 
 ```yaml
 instance-dir: instances
+binary: clingo
 tae:
   class: acclingo/tae/clasp_opt_tae.py
   cost_function: deep

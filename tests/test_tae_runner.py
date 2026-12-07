@@ -500,7 +500,7 @@ def test_build_cmd_uses_argv_and_isolated_files(tmp_path, monkeypatch):
     )
     runner = ClaspTAE(
         scenario,
-        ta_bin="clingo binary;echo unsafe",
+        ta_bin="python -m clingo",
         runsolver_bin="runsolver binary;echo unsafe",
         memlimit=512,
         misc={"extra_args": ["--text=hello world", "$(echo unsafe)"]},
@@ -518,7 +518,12 @@ def test_build_cmd_uses_argv_and_isolated_files(tmp_path, monkeypatch):
     assert isinstance(first[0], list)
     assert first[0][0] == "setsid"
     assert "runsolver binary;echo unsafe" in first[0]
-    assert "clingo binary;echo unsafe" in first[0]
+    solver_start = first[0].index("-o") + 2
+    assert first[0][solver_start : solver_start + 3] == [
+        "python",
+        "-m",
+        "clingo",
+    ]
     assert "--text=hello world" in first[0]
     assert "$(echo unsafe)" in first[0]
     assert len({first[1], first[2], second[1], second[2]}) == 4

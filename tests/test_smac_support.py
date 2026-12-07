@@ -233,7 +233,7 @@ def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
         "fn-suffix: .lp\n"
         "memlimit: 512\n"
         "par-factor: 3\n"
-        "binary: clingo\n"
+        'binary: "python -m clingo"\n'
         "pcs-file: params.pcs\n"
         "runsolver: runsolver\n"
         "verbose-level: DEBUG\n"
@@ -252,7 +252,7 @@ def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
     assert instances == [str(instance_directory / "one.lp")]
     assert (args.fn_suffix, args.memlimit) == (".lp", 512)
     assert args.par_factor == 3
-    assert (args.binary, args.runsolver) == ("clingo", "runsolver")
+    assert (args.binary, args.runsolver) == ("python -m clingo", "runsolver")
     assert args.pcs_file == tmp_path / "params.pcs"
     assert args.scenario == {
         "seed": 42,

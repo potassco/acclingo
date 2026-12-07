@@ -104,6 +104,7 @@ def format_incumbent_command(
     configuration: Configuration,
     binary: str = "clingo",
 ) -> str:
-    """Build an incumbent command with a shell-quoted solver binary."""
+    """Build an incumbent command with a safely quoted solver command prefix."""
     options = configuration_to_solver_options(configuration)
-    return " ".join(part for part in (shlex.quote(binary), options) if part)
+    command = shlex.join(shlex.split(binary))
+    return " ".join(part for part in (command, options) if part)

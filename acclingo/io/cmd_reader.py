@@ -1,5 +1,6 @@
 import logging
 import os
+import shlex
 import shutil
 import sys
 from argparse import ArgumentParser
@@ -137,6 +138,17 @@ class CMDReader:
 
         for name in ("binary", "runsolver"):
             value = merged[name]
+            if name == "binary":
+                command = shlex.split(value)
+                if not command:
+                    raise ValueError("Setting 'binary' must not be empty")
+                executable = command[0]
+                if Path(executable).is_absolute() or "/" in executable:
+                    command[0] = str(self._resolve_known_path(executable))
+                    merged[name] = shlex.join(command)
+                if name in yaml_settings:
+                    self._validate_executable(command[0], name)
+                continue
             if isinstance(value, str) and ("/" in value or Path(value).is_absolute()):
                 merged[name] = str(self._resolve_known_path(value))
             if name in yaml_settings:

@@ -1,6 +1,7 @@
 import gzip
 import logging
 import math
+import shlex
 import shutil
 import subprocess
 from collections.abc import Iterator, Mapping
@@ -304,7 +305,9 @@ class ClaspTAE(AbstractRunner):
                 ) from error
             solver_instance = target.name
 
-        solver_args = [self.ta_bin]
+        solver_args = shlex.split(self.ta_bin)
+        if not solver_args:
+            raise ValueError("ta_bin must not be empty")
         if self.encoding:
             solver_args.append(self.encoding)
         solver_args.extend((solver_instance, "--seed", str(seed)))
