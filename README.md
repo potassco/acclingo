@@ -48,12 +48,7 @@ Test assertions and third-party typing limitations are handled with narrow, docu
 ## Supported environments
 
 Python 3.12 is the minimum supported version. Linux CI also tests Python 3.13; SMAC 2.4.1,
-ConfigSpace 1.2.2, and PyYAML 6 declare compatibility with these runtimes. Newer Python
-versions are not claimed until the project dependencies and the test suite verify them.
-
-Use `uv run pytest -q` for the suite, `uv run ruff format --check .` and
-`uv run ruff check .` for style checks, and `uv run ty check --python "$(uv run python -c 'import sys; print(sys.executable)')"`
-for type checking.
+ConfigSpace 1.2.2, and PyYAML 6 declare compatibility with these runtimes.
 
 # Running ACClingo
 
@@ -105,8 +100,6 @@ tae:
   class: acclingo/tae/clasp_tae.py
   encoding: test-domain/blocks-encoding.lp
 ```
-
-The `scenario` mapping accepts SMAC `Scenario` keyword options and is merged after ACClingo's derived values. Scenario entries such as `seed`, `objectives`, `n_trials`, `walltime_limit`, `runtime_cutoff`, and `output_directory` take precedence.
 
 Run the example from the repository root:
 
