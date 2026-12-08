@@ -2,9 +2,6 @@ import logging
 import os
 import shlex
 import shutil
-import sys
-from argparse import ArgumentParser
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -37,14 +34,13 @@ class CMDReader:
         """Initialize the command reader's logger."""
         self.logger = logging.getLogger("CMDReader")
 
-    def read_cmd(
-        self,
-        argv: Sequence[str] | None = None,
+    def read_config(
+        self, config_path: str | Path
     ) -> tuple[RunConfiguration, list[str]]:
         """Read and validate shared run settings from a YAML file.
 
         Args:
-            argv: Command-line arguments, or ``None`` to read ``sys.argv``.
+            config_path: Path to the YAML run configuration.
 
         Returns:
             The validated run configuration and resolved instance paths.
@@ -54,13 +50,7 @@ class CMDReader:
             TypeError: For invalid YAML or setting types.
 
         """
-        argv = list(argv) if argv is not None else sys.argv[1:]
-        parser = ArgumentParser(allow_abbrev=False)
-        parser.add_argument(
-            "--config", required=True, help="Path to the YAML run configuration"
-        )
-        cli = parser.parse_args(argv)
-        config_path = Path(cli.config).expanduser()
+        config_path = Path(config_path).expanduser()
         if not config_path.is_file():
             raise ValueError(f"Configuration file does not exist: {config_path}")
         try:

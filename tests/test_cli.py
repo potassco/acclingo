@@ -27,9 +27,88 @@ def test_cli_help_only_includes_config_option(capsys):
     assert exit_info.value.code == 0
     help_text = capsys.readouterr().out
     assert "--config" in help_text
+    assert "generate-jobs" in help_text
     assert "--memlimit" not in help_text
     assert "--objective" not in help_text
     assert "--tae-args" not in help_text
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--instance-dir",
+        "--fn-suffix",
+        "--cutoff",
+        "--memlimit",
+        "--ac-budget",
+        "--objective",
+        "--par-factor",
+        "--binary",
+        "--pcs-file",
+        "--output-dir",
+        "--runsolver",
+        "--tae-class",
+        "--seed",
+        "--verbose-level",
+        "--tae-args",
+    ],
+)
+def test_cli_rejects_removed_options(tmp_path, option):
+    config_path = tmp_path / "run.yaml"
+    config_path.write_text("instance-dir: instances\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--config", str(config_path), option, "value"])
+
+    assert exit_info.value.code == 2
+
+
+def test_cli_requires_config(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main([])
+
+    assert exit_info.value.code == 2
+    assert "--config" in capsys.readouterr().err
+
+
+def test_cli_rejects_unknown_and_abbreviated_options(tmp_path):
+    instance_directory = tmp_path / "instances"
+    instance_directory.mkdir()
+
+    with pytest.raises(SystemExit):
+        main(["--inst", str(instance_directory)])
+    with pytest.raises(SystemExit):
+        main(["--unknown", "value"])
+
+    for alias, value in (
+        ("-c", "run.yaml"),
+        ("-i", str(instance_directory)),
+        ("--instance-directory", str(instance_directory)),
+        ("--instance", str(instance_directory)),
+        ("--instance-list", str(instance_directory)),
+        ("--instances", str(instance_directory)),
+        ("-s", ".lp"),
+        ("--filename-suffix", ".lp"),
+        ("--suffix", ".lp"),
+        ("-m", "10"),
+        ("--memory-limit", "10"),
+        ("-b", "10"),
+        ("--wall-clock-limit", "10"),
+        ("--wallclock-limit", "10"),
+        ("-o", "runtime"),
+        ("--run-obj", "runtime"),
+        ("--run-objective", "runtime"),
+        ("--solver", "clingo"),
+        ("-p", "params.yaml"),
+        ("--parameter-space", "params.yaml"),
+        ("-O", "output"),
+        ("-r", "runsolver"),
+        ("--tae", "runtime"),
+        ("--verbose", "INFO"),
+        ("--tae-options", "{}"),
+    ):
+        with pytest.raises(SystemExit):
+            main([alias, value])
 
 
 def test_cli_main_delegates_config(monkeypatch, tmp_path):
@@ -38,19 +117,19 @@ def test_cli_main_delegates_config(monkeypatch, tmp_path):
         "instance-dir: instances\ntae:\n  class: runtime\n",
         encoding="utf-8",
     )
-    received: list[str] | None = None
+    received: Path | None = None
 
     class StubACClingo:
-        def main(self, argv: list[str] | None = None) -> object:
+        def main(self, config_path: Path) -> object:
             nonlocal received
-            received = argv
+            received = config_path
             return None
 
     monkeypatch.setattr("acclingo.acclingo.ACClingo", StubACClingo)
 
     argv = ["--config", str(config_path)]
     assert main(argv) == 0
-    assert received == argv
+    assert received == config_path
 
 
 def test_cli_passes_settings_to_scenario_and_runner(monkeypatch, tmp_path):

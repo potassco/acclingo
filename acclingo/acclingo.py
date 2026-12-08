@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any, cast
 
 from ConfigSpace import Configuration
@@ -18,17 +19,17 @@ __license__ = "BSD"
 class ACClingo:
     """Application entry point for configuring target algorithms with a TAE."""
 
-    def main(self, argv: Sequence[str] | None = None) -> Configuration:
+    def main(self, config_path: str | Path) -> Configuration:
         """Run ACClingo and return the incumbent configuration.
 
         Args:
-            argv: Command-line arguments, or ``None`` to read ``sys.argv``.
+            config_path: Path to the YAML run configuration.
 
         Returns:
             The selected incumbent configuration.
         """
         reader = CMDReader()
-        args_, instances = reader.read_cmd(argv)
+        args_, instances = reader.read_config(config_path)
         runner_class = cast(
             Callable[..., AbstractRunner], load_tae_class(args_.tae_class)
         )

@@ -43,7 +43,7 @@ def test_command_reader_applies_yaml_and_defaults(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    args, instances = CMDReader().read_config(config_path)
 
     assert isinstance(args, RunConfiguration)
     assert args.scenario["runtime_cutoff"] == 12
@@ -77,7 +77,7 @@ def test_command_reader_uses_yaml_instance_and_tae(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    args, instances = CMDReader().read_config(config_path)
 
     assert args.instance_dir == yaml_instances
     assert instances == [str(yaml_instances / "one.lp")]
@@ -97,49 +97,10 @@ def test_custom_runner_with_builtin_filename_keeps_options_unchanged(
         encoding="utf-8",
     )
 
-    args, _ = CMDReader().read_cmd(["--config", str(config_path)])
+    args, _ = CMDReader().read_config(config_path)
 
     assert args.tae_class == str(tmp_path / "clasp_tae.py")
     assert args.tae_args == {"encoding": "relative/plugin.lp"}
-
-
-@pytest.mark.parametrize(
-    "option",
-    [
-        "--instance-dir",
-        "--fn-suffix",
-        "--cutoff",
-        "--memlimit",
-        "--ac-budget",
-        "--objective",
-        "--par-factor",
-        "--binary",
-        "--pcs-file",
-        "--output-dir",
-        "--runsolver",
-        "--tae-class",
-        "--seed",
-        "--verbose-level",
-        "--tae-args",
-    ],
-)
-def test_command_reader_rejects_removed_options(tmp_path, option, capsys):
-    config_path = tmp_path / "run.yaml"
-    config_path.write_text("instance-dir: instances\n", encoding="utf-8")
-
-    with pytest.raises(SystemExit) as exit_info:
-        CMDReader().read_cmd(["--config", str(config_path), option, "value"])
-
-    assert exit_info.value.code == 2
-    assert "unrecognized arguments" in capsys.readouterr().err
-
-
-def test_command_reader_requires_config(capsys):
-    with pytest.raises(SystemExit) as exit_info:
-        CMDReader().read_cmd([])
-
-    assert exit_info.value.code == 2
-    assert "--config" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -160,7 +121,7 @@ def test_command_reader_requires_tae_class(tmp_path, tae_yaml, error_type, messa
     config_path.write_text("instance-dir: [instance.lp]\n" + tae_yaml, encoding="utf-8")
 
     with pytest.raises(error_type, match=message):
-        CMDReader().read_cmd(["--config", str(config_path)])
+        CMDReader().read_config(config_path)
 
 
 def test_command_reader_requires_pcs_file(tmp_path):
@@ -171,7 +132,7 @@ def test_command_reader_requires_pcs_file(tmp_path):
     )
 
     with pytest.raises(ValueError, match="Missing required setting: pcs-file"):
-        CMDReader().read_cmd(["--config", str(config_path)])
+        CMDReader().read_config(config_path)
 
 
 def test_command_reader_allows_class_without_tae_arguments(tmp_path):
@@ -182,7 +143,7 @@ def test_command_reader_allows_class_without_tae_arguments(tmp_path):
         encoding="utf-8",
     )
 
-    args, _ = CMDReader().read_cmd(["--config", str(config_path)])
+    args, _ = CMDReader().read_config(config_path)
 
     assert args.tae_class == str(RUNTIME_TAE)
     assert args.tae_args == {}
@@ -204,7 +165,7 @@ def test_command_reader_rejects_invalid_config(tmp_path, contents, error_type, m
     config_path = tmp_path / "run.yaml"
     config_path.write_text(contents, encoding="utf-8")
     with pytest.raises(error_type, match=message):
-        CMDReader().read_cmd(["--config", str(config_path)])
+        CMDReader().read_config(config_path)
 
 
 @pytest.mark.parametrize("legacy_key", ["seed", "ac-budget", "cutoff", "output-dir"])
@@ -216,7 +177,7 @@ def test_command_reader_rejects_legacy_scenario_keys(tmp_path, legacy_key):
     )
 
     with pytest.raises(ValueError, match=r"Unknown general setting\(s\):"):
-        CMDReader().read_cmd(["--config", str(config_path)])
+        CMDReader().read_config(config_path)
 
 
 def test_command_reader_rejects_unsupported_intensifier(tmp_path):
@@ -228,12 +189,12 @@ def test_command_reader_rejects_unsupported_intensifier(tmp_path):
     )
 
     with pytest.raises(ValueError, match=r"intensifier.*SuccessiveHalving"):
-        CMDReader().read_cmd(["--config", str(config_path)])
+        CMDReader().read_config(config_path)
 
 
 def test_command_reader_rejects_missing_config_file(tmp_path):
     with pytest.raises(ValueError, match="Configuration file does not exist"):
-        CMDReader().read_cmd(["--config", str(tmp_path / "missing.yaml")])
+        CMDReader().read_config(tmp_path / "missing.yaml")
 
 
 def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
@@ -263,7 +224,7 @@ def test_command_reader_reads_ordinary_yaml_settings(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    args, instances = CMDReader().read_config(config_path)
 
     assert instances == [str(instance_directory / "one.lp")]
     assert (args.fn_suffix, args.memlimit) == (".lp", 512)
@@ -297,7 +258,7 @@ def test_command_reader_resolves_yaml_paths_from_cwd(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    args, instances = CMDReader().read_config(config_path)
 
     assert instances == [str(tmp_path / "instances" / "one.lp")]
     assert args.pcs_file == tmp_path / "params.yaml"
@@ -330,7 +291,7 @@ def test_command_reader_preserves_custom_tae_options(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(["--config", str(config)])
+    args, instances = CMDReader().read_config(config)
 
     assert args.tae_args == {
         "encoding": "relative/plugin.lp",
@@ -340,47 +301,6 @@ def test_command_reader_preserves_custom_tae_options(tmp_path, monkeypatch):
         "tae_class": "custom_class",
     }
     assert str(instance.resolve()) in instances
-
-
-def test_command_reader_rejects_unknown_and_abbreviated_options(tmp_path):
-    instance_directory = tmp_path / "instances"
-    instance_directory.mkdir()
-    (instance_directory / "one.lp").touch()
-
-    with pytest.raises(SystemExit):
-        CMDReader().read_cmd(["--inst", str(instance_directory)])
-    with pytest.raises(SystemExit):
-        CMDReader().read_cmd(["--unknown", "value"])
-
-    for alias, value in (
-        ("-c", "run.yaml"),
-        ("-i", str(instance_directory)),
-        ("--instance-directory", str(instance_directory)),
-        ("--instance", str(instance_directory)),
-        ("--instance-list", str(instance_directory)),
-        ("--instances", str(instance_directory)),
-        ("-s", ".lp"),
-        ("--filename-suffix", ".lp"),
-        ("--suffix", ".lp"),
-        ("-m", "10"),
-        ("--memory-limit", "10"),
-        ("-b", "10"),
-        ("--wall-clock-limit", "10"),
-        ("--wallclock-limit", "10"),
-        ("-o", "runtime"),
-        ("--run-obj", "runtime"),
-        ("--run-objective", "runtime"),
-        ("--solver", "clingo"),
-        ("-p", "params.yaml"),
-        ("--parameter-space", "params.yaml"),
-        ("-O", "output"),
-        ("-r", "runsolver"),
-        ("--tae", "runtime"),
-        ("--verbose", "INFO"),
-        ("--tae-options", "{}"),
-    ):
-        with pytest.raises(SystemExit):
-            CMDReader().read_cmd([alias, value])
 
 
 @pytest.mark.parametrize(
@@ -425,7 +345,7 @@ def test_command_reader_rejects_legacy_yaml_names(tmp_path, legacy_setting):
     )
 
     with pytest.raises(ValueError, match="Unknown general setting"):
-        CMDReader().read_cmd(["--config", str(config_path)])
+        CMDReader().read_config(config_path)
 
 
 @pytest.mark.parametrize(
@@ -446,7 +366,7 @@ def test_builtin_runner_rejects_unknown_tae_yaml_names(
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    args, instances = CMDReader().read_config(config_path)
     assert args.tae_args == {legacy_setting: "ignored"}
     parameter_space = ConfigurationSpace()
     parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
@@ -514,7 +434,7 @@ def test_command_reader_preserves_tae_settings(tmp_path, monkeypatch, prefix):
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    args, instances = CMDReader().read_config(config_path)
 
     assert args.tae_args == {
         "encoding": prefix + "encoding.lp",
@@ -554,7 +474,7 @@ def test_builtin_runner_rejects_invalid_tae_settings(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    args, instances = CMDReader().read_config(config_path)
     parameter_space = ConfigurationSpace()
     parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
     scenario = Scenario(parameter_space, instances=instances)
@@ -582,7 +502,7 @@ def test_runtime_runner_rejects_quality_settings(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    args, instances = CMDReader().read_config(config_path)
     parameter_space = ConfigurationSpace()
     parameter_space.add(UniformIntegerHyperparameter("x", 0, 1))
     scenario = Scenario(parameter_space, instances=instances)
@@ -614,7 +534,7 @@ def test_command_reader_accepts_tae_quality_options(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    args, _ = CMDReader().read_cmd(["--config", str(config_path)])
+    args, _ = CMDReader().read_config(config_path)
 
     assert args.tae_args["cost_function"] == "deep"
     assert args.tae_args["best_known"] == "bounds.csv"
@@ -630,7 +550,7 @@ def test_command_reader_rejects_unknown_yaml_setting_and_invalid_type(tmp_path):
         "instance-dir: instances\nmispelled-cutoff: 1\n", encoding="utf-8"
     )
     with pytest.raises(ValueError, match="Unknown general setting"):
-        CMDReader().read_cmd(["--config", str(unknown_config)])
+        CMDReader().read_config(unknown_config)
 
     invalid_config = tmp_path / "invalid.yaml"
     invalid_config.write_text(
@@ -638,7 +558,7 @@ def test_command_reader_rejects_unknown_yaml_setting_and_invalid_type(tmp_path):
         encoding="utf-8",
     )
     with pytest.raises(TypeError, match="scenario"):
-        CMDReader().read_cmd(["--config", str(invalid_config)])
+        CMDReader().read_config(invalid_config)
 
 
 def test_command_reader_resolves_instance_list_entries_relative_to_cwd(
@@ -658,7 +578,7 @@ def test_command_reader_resolves_instance_list_entries_relative_to_cwd(
         encoding="utf-8",
     )
 
-    args, instances = CMDReader().read_cmd(["--config", str(config_path)])
+    args, instances = CMDReader().read_config(config_path)
 
     assert args.instance_dir == list_path.resolve()
     assert instances == [str(instance_path.resolve())]
@@ -714,12 +634,7 @@ def test_command_reader_returns_flat_instances_and_modern_scenario_inputs(
         f"tae:\n  class: {RUNTIME_TAE}\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(
-        "sys.argv",
-        ["acclingo", "--config", str(config_path)],
-    )
-
-    args, instances = CMDReader().read_cmd()
+    args, instances = CMDReader().read_config(config_path)
 
     assert instances == [str(instance_path)]
     assert args.runsolver == "runsolver"
