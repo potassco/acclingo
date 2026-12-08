@@ -1,6 +1,9 @@
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from acclingo.cli import main
 
@@ -35,8 +38,103 @@ def test_generate_jobs_records_normalized_training_list(monkeypatch, tmp_path):
     assert (output / "training-set-01.txt").read_text(encoding="utf-8") == (
         f"{instance.resolve()}\n"
     )
+    default_job = output / "jobs" / "split-01" / "run-01.yaml"
+    default_configuration = yaml.safe_load(default_job.read_text(encoding="utf-8"))
+    assert default_configuration["scenario"]["seed"] == 8
+    assert len(list(default_job.parent.glob("run-*.yaml"))) == 1
     assert source_list.read_text(encoding="utf-8") == source_content
     assert instance.read_text(encoding="utf-8") == "instance"
+
+
+@pytest.mark.parametrize(
+    ("base_seed", "run_seed", "expected_seeds"),
+    [
+        (8, None, [8, 9, 10]),
+        (None, None, [12345, 12346]),
+        (8, 41, [41, 42]),
+    ],
+)
+def test_generate_jobs_writes_isolated_run_configs(
+    monkeypatch, tmp_path, base_seed, run_seed, expected_seeds
+):
+    monkeypatch.chdir(tmp_path)
+    instance = tmp_path / "one.lp"
+    instance.touch()
+    source_list = tmp_path / "training.txt"
+    source_list.write_text("one.lp\n", encoding="utf-8")
+    config = tmp_path / "base.yaml"
+    base_configuration = {
+        "instance-dir": "original-instances",
+        "fn-suffix": ".lp",
+        "binary": "solver --option",
+        "pcs-file": "parameters.pcs",
+        "intensifier": "SuccessiveHalving",
+        "scenario": {
+            "walltime_limit": 99,
+            "runtime_cutoff": 7,
+            "output_directory": "original-output",
+            "objectives": "runtime",
+        },
+        "tae": {"class": "runtime", "custom": "preserved"},
+    }
+    if base_seed is not None:
+        base_configuration["scenario"]["seed"] = base_seed
+    config.write_text(yaml.safe_dump(base_configuration), encoding="utf-8")
+    output = tmp_path / "generated"
+    arguments = [
+        "generate-jobs",
+        "--config",
+        str(config),
+        "--output-dir",
+        str(output),
+        "--training-list",
+        str(source_list),
+        "--runs",
+        str(len(expected_seeds)),
+    ]
+    if run_seed is not None:
+        arguments.extend(["--run-seed", str(run_seed)])
+
+    assert main(arguments) == 0
+
+    generated_configs = [
+        yaml.safe_load(
+            (output / "jobs" / "split-01" / f"run-{run_number:02}.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        for run_number in range(1, len(expected_seeds) + 1)
+    ]
+    assert [
+        configuration["scenario"]["seed"] for configuration in generated_configs
+    ] == (expected_seeds)
+    assert all(
+        configuration["instance-dir"] == str((output / "training-set-01.txt").resolve())
+        for configuration in generated_configs
+    )
+    output_directories = [
+        configuration["scenario"]["output_directory"]
+        for configuration in generated_configs
+    ]
+    assert len(set(output_directories)) == len(expected_seeds)
+    assert all(Path(path).is_absolute() for path in output_directories)
+    submit_commands = (
+        (output / "submit_all.sh").read_text(encoding="utf-8").splitlines()
+    )
+    assert len([line for line in submit_commands if line.startswith("sbatch ")]) == len(
+        expected_seeds
+    )
+    for run_number in range(1, len(expected_seeds) + 1):
+        assert (output / "jobs" / "split-01" / f"run-{run_number:02}.pbs").is_file()
+    for configuration in generated_configs:
+        assert configuration["fn-suffix"] == ".lp"
+        assert configuration["binary"] == "solver --option"
+        assert configuration["pcs-file"] == "parameters.pcs"
+        assert configuration["intensifier"] == "SuccessiveHalving"
+        assert configuration["scenario"]["walltime_limit"] == 99
+        assert configuration["scenario"]["runtime_cutoff"] == 7
+        assert configuration["scenario"]["objectives"] == "runtime"
+        assert configuration["tae"] == {"class": "runtime", "custom": "preserved"}
 
 
 def test_generate_jobs_rejects_duplicate_instances(monkeypatch, tmp_path):
@@ -131,6 +229,12 @@ def test_generate_jobs_samples_pooled_sources_reproducibly(monkeypatch, tmp_path
         assert len(test) == 2
         assert set(training).isdisjoint(test)
         assert set(training + test) == {str(instance) for instance in instances}
+        run_config = yaml.safe_load(
+            (
+                output_one / "jobs" / f"split-{split_number:02}" / "run-01.yaml"
+            ).read_text(encoding="utf-8")
+        )
+        assert run_config["scenario"]["seed"] == 12345
 
 
 def test_generate_jobs_percentage_rounds_down_and_filters_directory(
@@ -287,6 +391,34 @@ def test_generate_jobs_rejects_invalid_split_boundaries(
     assert not output.exists()
 
 
+def test_generate_jobs_rejects_nonpositive_run_count(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    instance = tmp_path / "one.lp"
+    instance.touch()
+    source_list = tmp_path / "training.txt"
+    source_list.write_text("one.lp\n", encoding="utf-8")
+    config = tmp_path / "base.yaml"
+    config.write_text("scenario: {}\n", encoding="utf-8")
+    output = tmp_path / "generated"
+
+    with pytest.raises(ValueError, match="--runs must be greater than zero"):
+        main(
+            [
+                "generate-jobs",
+                "--config",
+                str(config),
+                "--output-dir",
+                str(output),
+                "--training-list",
+                str(source_list),
+                "--runs",
+                "0",
+            ]
+        )
+
+    assert not output.exists()
+
+
 @pytest.mark.parametrize(
     ("option", "value"),
     [
@@ -386,6 +518,174 @@ def test_generate_jobs_cleans_up_output_after_write_failure(monkeypatch, tmp_pat
                 str(source),
                 "--train-count",
                 "1",
+            ]
+        )
+
+    assert not output.exists()
+
+
+def test_generate_jobs_scripts_run_from_original_directory_and_submit_on_request(
+    monkeypatch, tmp_path
+):
+    working_directory = tmp_path / "work directory"
+    working_directory.mkdir()
+    monkeypatch.chdir(working_directory)
+    instance = working_directory / "one.lp"
+    instance.touch()
+    source_list = working_directory / "training list.txt"
+    source_list.write_text("one.lp\n", encoding="utf-8")
+    config = working_directory / "base config.yaml"
+    config.write_text("scenario: {}\n", encoding="utf-8")
+    output = working_directory / "generated jobs"
+
+    assert (
+        main(
+            [
+                "generate-jobs",
+                "--config",
+                str(config),
+                "--output-dir",
+                str(output),
+                "--training-list",
+                str(source_list),
+            ]
+        )
+        == 0
+    )
+
+    job_script = output / "jobs" / "split-01" / "run-01.pbs"
+    submit_script = output / "submit_all.sh"
+    script_text = job_script.read_text(encoding="utf-8")
+    assert "set -euo pipefail" in script_text
+    assert f"--output='{output}/logs/split-01/run-01.out'" in script_text
+    assert f"--error='{output}/logs/split-01/run-01.err'" in script_text
+    assert script_text.count("#SBATCH --output=") == 1
+    assert script_text.count("#SBATCH --error=") == 1
+    assert not submit_script.read_text(encoding="utf-8").startswith("sbatch ")
+
+    stub_directory = working_directory / "stub commands"
+    stub_directory.mkdir()
+    acclingo_capture = working_directory / "acclingo arguments.txt"
+    acclingo_stub = stub_directory / "acclingo"
+    acclingo_stub.write_text(
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' "$PWD" "$@" > "$ACCLINGO_CAPTURE"\n',
+        encoding="utf-8",
+    )
+    acclingo_stub.chmod(0o755)
+    sbatch_capture = working_directory / "sbatch arguments.txt"
+    sbatch_stub = stub_directory / "sbatch"
+    sbatch_stub.write_text(
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" >> "$SBATCH_CAPTURE"\n',
+        encoding="utf-8",
+    )
+    sbatch_stub.chmod(0o755)
+    environment = os.environ.copy()
+    environment["PATH"] = f"{stub_directory}{os.pathsep}{environment['PATH']}"
+    environment["ACCLINGO_CAPTURE"] = str(acclingo_capture)
+    environment["SBATCH_CAPTURE"] = str(sbatch_capture)
+    elsewhere = working_directory / "elsewhere"
+    elsewhere.mkdir()
+
+    subprocess.run(
+        ["bash", str(job_script)],
+        cwd=elsewhere,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert acclingo_capture.read_text(encoding="utf-8").splitlines() == [
+        str(working_directory),
+        "--config",
+        str((output / "jobs" / "split-01" / "run-01.yaml").resolve()),
+    ]
+    assert not sbatch_capture.exists()
+
+    subprocess.run(
+        ["bash", str(submit_script)],
+        cwd=elsewhere,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert sbatch_capture.read_text(encoding="utf-8").splitlines() == [
+        str(job_script.resolve())
+    ]
+
+
+def test_generate_jobs_preserves_custom_template_content(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    instance = tmp_path / "one.lp"
+    instance.touch()
+    source_list = tmp_path / "training.txt"
+    source_list.write_text("one.lp\n", encoding="utf-8")
+    config = tmp_path / "base.yaml"
+    config.write_text("scenario: {}\n", encoding="utf-8")
+    template = tmp_path / "site template.sh"
+    template.write_text(
+        "#!/usr/bin/env bash\n#SBATCH --partition=short\n"
+        "{{ACCLINGO_COMMAND}}\n# site footer\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "generated"
+
+    assert (
+        main(
+            [
+                "generate-jobs",
+                "--config",
+                str(config),
+                "--output-dir",
+                str(output),
+                "--training-list",
+                str(source_list),
+                "--template",
+                str(template),
+            ]
+        )
+        == 0
+    )
+
+    script = (output / "jobs" / "split-01" / "run-01.pbs").read_text(encoding="utf-8")
+    assert "#SBATCH --partition=short" in script
+    assert "# site footer" in script
+    assert "cd -- " in script
+    assert "acclingo --config " in script
+    assert "{{ACCLINGO_COMMAND}}" not in script
+
+
+@pytest.mark.parametrize(
+    "template_contents",
+    ["#!/usr/bin/env bash\n", "{{ACCLINGO_COMMAND}}\n{{ACCLINGO_COMMAND}}\n"],
+)
+def test_generate_jobs_rejects_malformed_template_before_output(
+    monkeypatch, tmp_path, template_contents
+):
+    monkeypatch.chdir(tmp_path)
+    instance = tmp_path / "one.lp"
+    instance.touch()
+    source_list = tmp_path / "training.txt"
+    source_list.write_text("one.lp\n", encoding="utf-8")
+    config = tmp_path / "base.yaml"
+    config.write_text("scenario: {}\n", encoding="utf-8")
+    template = tmp_path / "site template.sh"
+    template.write_text(template_contents, encoding="utf-8")
+    output = tmp_path / "generated"
+
+    with pytest.raises(ValueError, match="exactly one"):
+        main(
+            [
+                "generate-jobs",
+                "--config",
+                str(config),
+                "--output-dir",
+                str(output),
+                "--training-list",
+                str(source_list),
+                "--template",
+                str(template),
             ]
         )
 

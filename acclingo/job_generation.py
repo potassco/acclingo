@@ -1,7 +1,9 @@
 import argparse
 import math
 import random
+import shlex
 import shutil
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -34,12 +36,28 @@ def add_job_generation_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--sampling-seed", type=int, default=12345, help="Seed for split sampling"
     )
+    parser.add_argument("--runs", type=int, default=1, help="Runs per training set")
+    parser.add_argument(
+        "--run-seed", type=int, help="Starting seed for optimization runs"
+    )
+    parser.add_argument("--template", help="Custom Slurm job template")
 
 
 def run_job_generation(arguments: argparse.Namespace) -> int:
     _validate_options(arguments)
     sets = _load_instance_sets(arguments)
     output_directory = Path(arguments.output_dir).expanduser().resolve()
+    config_path = Path(arguments.config).expanduser().resolve()
+    base_configuration: dict[str, Any] = yaml.safe_load(
+        config_path.read_text(encoding="utf-8")
+    )
+    base_scenario = base_configuration.get("scenario", {})
+    starting_seed = (
+        arguments.run_seed
+        if arguments.run_seed is not None
+        else base_scenario.get("seed", 12345)
+    )
+    template = _load_job_template(arguments.template)
 
     created_output = False
     try:
@@ -52,6 +70,21 @@ def run_job_generation(arguments: argparse.Namespace) -> int:
             )
             if test is not None:
                 _write_instance_list(output_directory / f"test-set-{suffix}.txt", test)
+            _write_run_configs(
+                output_directory,
+                base_configuration,
+                split_number,
+                arguments.runs,
+                starting_seed,
+            )
+            _write_slurm_scripts(
+                output_directory,
+                split_number,
+                arguments.runs,
+                template,
+                Path.cwd(),
+            )
+        _write_submission_script(output_directory, len(sets), arguments.runs)
     except Exception:
         if created_output:
             shutil.rmtree(output_directory)
@@ -78,6 +111,13 @@ def _validate_options(arguments: argparse.Namespace) -> bool:
         raise ValueError(f"Invalid YAML in {config_path}: {error}") from error
     if not isinstance(configuration, dict):
         raise TypeError("Run configuration must contain a YAML mapping")
+    scenario = configuration.get("scenario", {})
+    if not isinstance(scenario, dict):
+        raise TypeError("Setting 'scenario' must be a mapping")
+    if arguments.run_seed is None:
+        base_seed = scenario.get("seed", 12345)
+        if isinstance(base_seed, bool) or not isinstance(base_seed, int):
+            raise TypeError("Setting 'scenario.seed' must be an integer")
 
     output_directory = Path(arguments.output_dir).expanduser().resolve()
     if output_directory.exists():
@@ -85,6 +125,12 @@ def _validate_options(arguments: argparse.Namespace) -> bool:
 
     if not arguments.suffix:
         raise ValueError("--suffix must not be empty")
+    if arguments.runs < 1:
+        raise ValueError("--runs must be greater than zero")
+    if arguments.template:
+        template_path = Path(arguments.template).expanduser().resolve()
+        if not template_path.is_file():
+            raise ValueError(f"Slurm template does not exist: {template_path}")
 
     if arguments.training_list:
         if arguments.instance_dir or arguments.instance_list:
@@ -244,3 +290,92 @@ def _write_instance_list(path: Path, instances: list[str]) -> None:
     path.write_text(
         "".join(f"{instance}\n" for instance in instances), encoding="utf-8"
     )
+
+
+def _write_run_configs(
+    output_directory: Path,
+    base_configuration: dict[str, Any],
+    split_number: int,
+    runs: int,
+    starting_seed: int,
+) -> None:
+    split_name = f"split-{split_number:02}"
+    training_list = output_directory / f"training-set-{split_number:02}.txt"
+    jobs_directory = output_directory / "jobs" / split_name
+    jobs_directory.mkdir(parents=True, exist_ok=True)
+    for run_number in range(1, runs + 1):
+        configuration = dict(base_configuration)
+        scenario = dict(base_configuration.get("scenario", {}))
+        scenario.update(
+            seed=starting_seed + run_number - 1,
+            output_directory=str(
+                output_directory / "smac_output" / split_name / f"run-{run_number:02}"
+            ),
+        )
+        configuration["scenario"] = scenario
+        configuration["instance-dir"] = str(training_list.resolve())
+        job_config = jobs_directory / f"run-{run_number:02}.yaml"
+        job_config.write_text(
+            yaml.safe_dump(configuration, sort_keys=False), encoding="utf-8"
+        )
+
+
+def _load_job_template(template_path: str | None) -> str:
+    if template_path:
+        template = (
+            Path(template_path).expanduser().resolve().read_text(encoding="utf-8")
+        )
+    else:
+        template = (
+            files("acclingo.resources")
+            .joinpath("slurm_job_template.sh")
+            .read_text(encoding="utf-8")
+        )
+    if template.count("{{ACCLINGO_COMMAND}}") != 1:
+        raise ValueError("Slurm template must contain exactly one {{ACCLINGO_COMMAND}}")
+    return template
+
+
+def _write_slurm_scripts(
+    output_directory: Path,
+    split_number: int,
+    runs: int,
+    template: str,
+    working_directory: Path,
+) -> None:
+    split_name = f"split-{split_number:02}"
+    log_directory = output_directory / "logs" / split_name
+    log_directory.mkdir(parents=True, exist_ok=True)
+    jobs_directory = output_directory / "jobs" / split_name
+    for run_number in range(1, runs + 1):
+        run_name = f"run-{run_number:02}"
+        job_config = jobs_directory / f"{run_name}.yaml"
+        command = "\n".join(
+            (
+                f"cd -- {shlex.quote(str(working_directory))}",
+                f"acclingo --config {shlex.quote(str(job_config.resolve()))}",
+            )
+        )
+        script = template.replace("{{ACCLINGO_COMMAND}}", command)
+        script = script.replace(
+            "{{STDOUT_LOG}}",
+            shlex.quote(str((log_directory / f"{run_name}.out").resolve())),
+        )
+        script = script.replace(
+            "{{STDERR_LOG}}",
+            shlex.quote(str((log_directory / f"{run_name}.err").resolve())),
+        )
+        (jobs_directory / f"{run_name}.pbs").write_text(script, encoding="utf-8")
+
+
+def _write_submission_script(output_directory: Path, splits: int, runs: int) -> None:
+    lines = ["#!/usr/bin/env bash", "set -euo pipefail", ""]
+    for split_number in range(1, splits + 1):
+        split_name = f"split-{split_number:02}"
+        for run_number in range(1, runs + 1):
+            run_name = f"run-{run_number:02}"
+            job_script = output_directory / "jobs" / split_name / f"{run_name}.pbs"
+            lines.append(f"sbatch {shlex.quote(str(job_script.resolve()))}")
+    submit_script = output_directory / "submit_all.sh"
+    submit_script.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    submit_script.chmod(0o755)
