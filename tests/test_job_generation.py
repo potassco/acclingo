@@ -294,6 +294,9 @@ def test_generate_jobs_all_instances_uses_nonrecursive_filtered_entries(
     nested = source / "nested"
     nested.mkdir()
     (nested / "also-ignored.lp").touch()
+    directory_with_instance_suffix = source / "directory.lp"
+    directory_with_instance_suffix.mkdir()
+    (directory_with_instance_suffix / "inside.lp").touch()
     config = tmp_path / "base.yaml"
     config.write_text("scenario: {}\n", encoding="utf-8")
     output = tmp_path / "generated"

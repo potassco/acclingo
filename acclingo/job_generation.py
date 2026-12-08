@@ -12,7 +12,7 @@ import yaml
 
 def add_job_generation_arguments(parser: argparse.ArgumentParser) -> None:
     parser.description = "Prepare normalized instance lists for generated jobs."
-    parser.add_argument("--config", help="Base YAML configuration")
+    parser.add_argument("--config", required=True, help="Base YAML configuration")
     parser.add_argument("--output-dir", help="New output directory")
     parser.add_argument("--training-list", help="Existing training instance list")
     parser.add_argument("--test-list", help="Optional paired test instance list")
@@ -44,13 +44,10 @@ def add_job_generation_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run_job_generation(arguments: argparse.Namespace) -> int:
-    _validate_options(arguments)
+    base_configuration = _load_base_configuration(arguments.config)
+    _validate_options(arguments, base_configuration)
     sets = _load_instance_sets(arguments)
     output_directory = Path(arguments.output_dir).expanduser().resolve()
-    config_path = Path(arguments.config).expanduser().resolve()
-    base_configuration: dict[str, Any] = yaml.safe_load(
-        config_path.read_text(encoding="utf-8")
-    )
     base_scenario = base_configuration.get("scenario", {})
     starting_seed = (
         arguments.run_seed
@@ -92,9 +89,9 @@ def run_job_generation(arguments: argparse.Namespace) -> int:
     return 0
 
 
-def _validate_options(arguments: argparse.Namespace) -> bool:
-    if not arguments.config:
-        raise ValueError("--config is required")
+def _validate_options(
+    arguments: argparse.Namespace, configuration: dict[str, Any]
+) -> bool:
     if not arguments.output_dir:
         raise ValueError("--output-dir is required")
 
@@ -102,15 +99,6 @@ def _validate_options(arguments: argparse.Namespace) -> bool:
     training_count = arguments.train_count
     training_percent = arguments.train_percent
 
-    config_path = Path(arguments.config).expanduser().resolve()
-    if not config_path.is_file():
-        raise ValueError(f"Configuration file does not exist: {config_path}")
-    try:
-        configuration: Any = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as error:
-        raise ValueError(f"Invalid YAML in {config_path}: {error}") from error
-    if not isinstance(configuration, dict):
-        raise TypeError("Run configuration must contain a YAML mapping")
     scenario = configuration.get("scenario", {})
     if not isinstance(scenario, dict):
         raise TypeError("Setting 'scenario' must be a mapping")
@@ -183,6 +171,19 @@ def _validate_options(arguments: argparse.Namespace) -> bool:
     return True
 
 
+def _load_base_configuration(config_value: str) -> dict[str, Any]:
+    config_path = Path(config_value).expanduser().resolve()
+    if not config_path.is_file():
+        raise ValueError(f"Configuration file does not exist: {config_path}")
+    try:
+        configuration: Any = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise ValueError(f"Invalid YAML in {config_path}: {error}") from error
+    if not isinstance(configuration, dict):
+        raise TypeError("Run configuration must contain a YAML mapping")
+    return configuration
+
+
 def _load_instance_sets(
     arguments: argparse.Namespace,
 ) -> list[tuple[list[str], list[str] | None]]:
@@ -227,7 +228,9 @@ def _load_instance_pool(
     for value in instance_dirs:
         directory = Path(value).expanduser().resolve()
         pool.extend(
-            str(path.resolve()) for path in sorted(directory.glob(f"*{suffix}"))
+            str(path.resolve())
+            for path in sorted(directory.glob(f"*{suffix}"))
+            if path.is_file()
         )
     for value in instance_lists:
         pool.extend(_read_instance_list(value, "source"))
