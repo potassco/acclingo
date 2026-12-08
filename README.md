@@ -86,6 +86,33 @@ The legacy `.pcs` files are deprecated and retained only as comparison reference
 
 In `scenario`, `walltime_limit` is the total wall-clock budget for the optimization run, in seconds. `runtime_cutoff` is the maximum wall-clock time allowed for each individual solver trial, in seconds. The remaining Scenario parameters are documented in the [SMAC Scenario API](https://automl.github.io/SMAC3/latest/api/scenario.html).
 
+## Generating Slurm jobs
+
+Generate jobs from an existing training list with:
+
+```sh
+uv run acclingo generate-jobs \
+  --config run.yaml \
+  --training-list training.txt \
+  --output-dir generated-jobs
+```
+
+The training list is required for this mode. An optional `--test-list` records a paired held-out list without passing it to optimization. Instance files and source lists are not modified or copied; generated normalized lists contain resolved paths. Missing files, duplicate entries, and overlap between paired training and test lists are rejected.
+
+To create a split from sources instead, pass one or more `--instance-dir` and/or `--instance-list` options and select exactly one of `--all-instances`, `--train-count N`, or `--train-percent P`. Directory discovery is non-recursive and can be filtered with `--suffix` (default `.*`). Percentages are rounded down; training and test sets must both be non-empty. `--splits` creates multiple sampled sets using `--sampling-seed` (default `12345`).
+
+Each training set gets one optimization run by default. `--runs N` requests repeated runs with consecutive seeds, beginning with the base YAML's `scenario.seed` or `12345` when absent. `--run-seed N` overrides that starting seed; the same sequence is reused for every training set.
+
+The output directory must not already exist. It contains normalized `training-set-NN.txt` and optional `test-set-NN.txt` files, per-run YAML and `.pbs` scripts under `jobs/split-NN/`, distinct logs under `logs/split-NN/`, and `submit_all.sh`. The `.pbs` suffix is only the generated filename: scripts use Slurm `#SBATCH` directives and are submitted with `sbatch`. Generation never starts optimization or submits jobs. Review the generated files, then submit all jobs explicitly with:
+
+```sh
+bash generated-jobs/submit_all.sh
+```
+
+The default script enables shell fail-fast behavior and gives every run separate stdout and stderr logs. Use `--template PATH` for site-specific directives or setup. A custom template must contain exactly one literal `{{ACCLINGO_COMMAND}}`; ACClingo replaces it with a command that returns to the directory where generation was run and invokes the ordinary `acclingo --config ...` command. Other template text is preserved.
+
+Generated scripts deliberately restore the generator's working directory so relative paths in the base configuration retain their meaning. The config, source data, generated output, ACClingo installation, solver, and required executables must be accessible at the same paths from the Slurm execution environment. An installed ACClingo package includes the default template and does not require a source checkout.
+
 ## External dependencies
 
 ACClingo installs the clingo Python package, but the normal examples expect a `clingo` executable on `PATH`. If you only have the Python module and no executable, set `binary: "python -m clingo"`; command prefixes are split into arguments without using a shell. The runners also need `runsolver`, a resource-monitor executable. The repository examples use the checked-in `acclingo/resources/runsolver`; when running outside a repository checkout, provide an available executable with the `runsolver` setting. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.

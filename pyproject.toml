@@ -20,7 +20,7 @@ acclingo = "acclingo.cli:main"
 include = ["acclingo*"]
 
 [tool.setuptools.package-data]
-acclingo = ["resources/*.md", "resources/*.py", "resources/pcs/*.pcs", "resources/pcs/*.yaml"]
+acclingo = ["resources/*.md", "resources/*.py", "resources/*.sh", "resources/pcs/*.pcs", "resources/pcs/*.yaml"]
 
 [dependency-groups]
 dev = [
