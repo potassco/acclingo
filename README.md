@@ -124,6 +124,8 @@ bash generated-jobs/submit_all.sh
 
 The default script enables shell fail-fast behavior and gives every run separate stdout and stderr logs. Use `--template PATH` for site-specific directives or setup. A custom template must contain exactly one literal `{{ACCLINGO_COMMAND}}`; ACClingo replaces it with a command that returns to the directory where generation was run and invokes the ordinary `acclingo --config ...` command. Other template text is preserved.
 
+On cluster nodes, the generator working directory, base and generated configurations, source and training/test instance lists, generated output paths, custom template setup, ACClingo installation, solver, and required executables must remain accessible at the same paths. Custom environment modules or shell setup belong in the template or in the cluster execution environment; the template should not rely on paths that exist only on the login host.
+
 Generated scripts deliberately restore the generator's working directory so relative paths in the base configuration retain their meaning. The config, source data, generated output, ACClingo installation, solver, and required executables must be accessible at the same paths from the Slurm execution environment. An installed ACClingo package includes the default template and does not require a source checkout.
 
 ## External dependencies

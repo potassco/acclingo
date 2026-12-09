@@ -832,21 +832,23 @@ def test_generate_jobs_scripts_run_from_original_directory_and_submit_on_request
     ]
 
 
-def test_generate_jobs_preserves_custom_template_content(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    instance = tmp_path / "one.lp"
+def test_generate_jobs_preserves_and_executes_custom_template(monkeypatch, tmp_path):
+    working_directory = tmp_path / "work directory"
+    working_directory.mkdir()
+    monkeypatch.chdir(working_directory)
+    instance = working_directory / "one.lp"
     instance.touch()
-    source_list = tmp_path / "training.txt"
+    source_list = working_directory / "training.txt"
     source_list.write_text("one.lp\n", encoding="utf-8")
-    config = tmp_path / "base.yaml"
+    config = working_directory / "base.yaml"
     config.write_text("scenario: {}\n", encoding="utf-8")
-    template = tmp_path / "site template.sh"
+    template = working_directory / "site template.sh"
     template.write_text(
         "#!/usr/bin/env bash\n#SBATCH --partition=short\n"
         "{{ACCLINGO_COMMAND}}\n# site footer\n",
         encoding="utf-8",
     )
-    output = tmp_path / "generated"
+    output = working_directory / "generated jobs"
 
     assert (
         main(
@@ -871,6 +873,36 @@ def test_generate_jobs_preserves_custom_template_content(monkeypatch, tmp_path):
     assert "cd -- " in script
     assert "acclingo --config " in script
     assert "{{ACCLINGO_COMMAND}}" not in script
+
+    stub_directory = working_directory / "stub commands"
+    stub_directory.mkdir()
+    acclingo_capture = working_directory / "acclingo arguments.txt"
+    acclingo_stub = stub_directory / "acclingo"
+    acclingo_stub.write_text(
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' "$PWD" "$@" > "$ACCLINGO_CAPTURE"\n',
+        encoding="utf-8",
+    )
+    acclingo_stub.chmod(0o755)
+    environment = os.environ.copy()
+    environment["PATH"] = f"{stub_directory}{os.pathsep}{environment['PATH']}"
+    environment["ACCLINGO_CAPTURE"] = str(acclingo_capture)
+    elsewhere = working_directory / "elsewhere"
+    elsewhere.mkdir()
+
+    subprocess.run(
+        ["bash", str((output / "jobs" / "split-01" / "run-01.pbs").resolve())],
+        cwd=elsewhere,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert acclingo_capture.read_text(encoding="utf-8").splitlines() == [
+        str(working_directory),
+        "--config",
+        str((output / "jobs" / "split-01" / "run-01.yaml").resolve()),
+    ]
 
 
 @pytest.mark.parametrize(
