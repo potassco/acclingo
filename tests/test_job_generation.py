@@ -181,7 +181,7 @@ def test_generate_jobs_samples_pooled_sources_reproducibly(monkeypatch, tmp_path
     config = tmp_path / "base.yaml"
     config.write_text("scenario: {}\n", encoding="utf-8")
 
-    def generate(output: Path) -> None:
+    def generate(output: Path, run_seed: int) -> None:
         assert (
             main(
                 [
@@ -202,6 +202,10 @@ def test_generate_jobs_samples_pooled_sources_reproducibly(monkeypatch, tmp_path
                     "2",
                     "--sampling-seed",
                     "77",
+                    "--runs",
+                    "2",
+                    "--run-seed",
+                    str(run_seed),
                 ]
             )
             == 0
@@ -209,9 +213,10 @@ def test_generate_jobs_samples_pooled_sources_reproducibly(monkeypatch, tmp_path
 
     output_one = tmp_path / "generated one"
     output_two = tmp_path / "generated two"
-    generate(output_one)
-    generate(output_two)
+    generate(output_one, 41)
+    generate(output_two, 900)
 
+    output_directories = []
     for split_number in (1, 2):
         training_one = output_one / f"training-set-{split_number:02}.txt"
         training_two = output_two / f"training-set-{split_number:02}.txt"
@@ -229,12 +234,36 @@ def test_generate_jobs_samples_pooled_sources_reproducibly(monkeypatch, tmp_path
         assert len(test) == 2
         assert set(training).isdisjoint(test)
         assert set(training + test) == {str(instance) for instance in instances}
-        run_config = yaml.safe_load(
-            (
-                output_one / "jobs" / f"split-{split_number:02}" / "run-01.yaml"
-            ).read_text(encoding="utf-8")
-        )
-        assert run_config["scenario"]["seed"] == 12345
+        for output, expected_seeds, training_list, test_list in (
+            (output_one, [41, 42], training_one, test_one),
+            (output_two, [900, 901], training_two, test_two),
+        ):
+            run_configs = [
+                yaml.safe_load(
+                    (
+                        output
+                        / "jobs"
+                        / f"split-{split_number:02}"
+                        / f"run-{run_number:02}.yaml"
+                    ).read_text(encoding="utf-8")
+                )
+                for run_number in (1, 2)
+            ]
+            assert [config["scenario"]["seed"] for config in run_configs] == (
+                expected_seeds
+            )
+            assert all(
+                config["instance-dir"] == str(training_list.resolve())
+                for config in run_configs
+            )
+            assert all(
+                config["instance-dir"] != str(test_list.resolve())
+                for config in run_configs
+            )
+            output_directories.extend(
+                config["scenario"]["output_directory"] for config in run_configs
+            )
+    assert len(set(output_directories)) == 8
 
 
 def test_generate_jobs_percentage_rounds_down_and_filters_directory(
