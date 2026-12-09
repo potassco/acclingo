@@ -33,6 +33,28 @@ def test_cli_help_only_includes_config_option(capsys):
     assert "--tae-args" not in help_text
 
 
+def test_readme_documents_generate_jobs_options(capsys):
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(
+        encoding="utf-8"
+    )
+    documented_options = (
+        "--train-test-set",
+        "--all-instances",
+        "--template",
+        "--sampling-seed",
+    )
+    for option in documented_options:
+        assert option in readme
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["generate-jobs", "--help"])
+
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    for option in documented_options:
+        assert option in help_text
+
+
 @pytest.mark.parametrize(
     "option",
     [
