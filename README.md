@@ -99,6 +99,17 @@ uv run acclingo generate-jobs \
 
 The training list is required for this mode. An optional `--test-list` records a paired held-out list without passing it to optimization. Instance files and source lists are not modified or copied; generated normalized lists contain resolved paths. Missing files, duplicate entries, and overlap between paired training and test lists are rejected.
 
+To generate jobs from multiple existing sets without resampling, repeat `--train-test-set` with one training list and, optionally, its paired test list. Sets without a test list are supported; test lists are recorded for later benchmarking and are never passed to optimization. The single-pair `--training-list` and `--test-list` options remain supported.
+
+```sh
+uv run acclingo generate-jobs \
+  --config run.yaml \
+  --train-test-set training-a.txt test-a.txt \
+  --train-test-set training-b.txt \
+  --runs 3 \
+  --output-dir generated-jobs
+```
+
 To create a split from sources instead, pass one or more `--instance-dir` and/or `--instance-list` options and select exactly one of `--all-instances`, `--train-count N`, or `--train-percent P`. Directory discovery is non-recursive and can be filtered with `--suffix` (default `.*`). Percentages are rounded down; training and test sets must both be non-empty. `--splits` creates multiple sampled sets using `--sampling-seed` (default `12345`).
 
 `--all-instances` uses every discovered source instance for training and does not create a held-out test list.

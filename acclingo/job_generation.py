@@ -17,6 +17,14 @@ def add_job_generation_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--training-list", help="Existing training instance list")
     parser.add_argument("--test-list", help="Optional paired test instance list")
     parser.add_argument(
+        "--train-test-set",
+        action="append",
+        nargs="+",
+        metavar="PATH",
+        default=[],
+        help="Training list and optional paired test list; may be repeated",
+    )
+    parser.add_argument(
         "--instance-dir", action="append", default=[], help="Instance directory"
     )
     parser.add_argument(
@@ -120,20 +128,34 @@ def _validate_options(
         if not template_path.is_file():
             raise ValueError(f"Slurm template does not exist: {template_path}")
 
-    if arguments.training_list:
+    if arguments.train_test_set and (arguments.training_list or arguments.test_list):
+        raise ValueError(
+            "Use either --train-test-set or --training-list/--test-list, not both"
+        )
+
+    if arguments.training_list or arguments.train_test_set:
         if arguments.instance_dir or arguments.instance_list:
             raise ValueError("Use either --training-list or source inputs, not both")
         if arguments.all_instances or training_count is not None:
             raise ValueError("Training mode options cannot accompany --training-list")
         if training_percent is not None or splits != 1:
             raise ValueError("Sampling options cannot accompany --training-list")
-        source_paths = [arguments.training_list]
-        if arguments.test_list:
-            source_paths.append(arguments.test_list)
-        for value in source_paths:
-            source_path = Path(value).expanduser().resolve()
-            if not source_path.is_file():
-                raise ValueError(f"Instance list does not exist: {source_path}")
+        if arguments.train_test_set:
+            source_groups = arguments.train_test_set
+        else:
+            legacy_group = [arguments.training_list]
+            if arguments.test_list:
+                legacy_group.append(arguments.test_list)
+            source_groups = [legacy_group]
+        for group in source_groups:
+            if len(group) > 2:
+                raise ValueError(
+                    "--train-test-set accepts a training list and optional test list"
+                )
+            for value in group:
+                source_path = Path(value).expanduser().resolve()
+                if not source_path.is_file():
+                    raise ValueError(f"Instance list does not exist: {source_path}")
     else:
         if arguments.test_list:
             raise ValueError("--test-list requires --training-list")
@@ -187,6 +209,11 @@ def _load_base_configuration(config_value: str) -> dict[str, Any]:
 def _load_instance_sets(
     arguments: argparse.Namespace,
 ) -> list[tuple[list[str], list[str] | None]]:
+    if arguments.train_test_set:
+        return [
+            _load_supplied_instance_set(group[0], group[1] if len(group) == 2 else None)
+            for group in arguments.train_test_set
+        ]
     if arguments.training_list:
         return [
             _load_supplied_instance_set(arguments.training_list, arguments.test_list)

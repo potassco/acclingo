@@ -46,6 +46,164 @@ def test_generate_jobs_records_normalized_training_list(monkeypatch, tmp_path):
     assert instance.read_text(encoding="utf-8") == "instance"
 
 
+def test_generate_jobs_uses_multiple_existing_train_test_pairs(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    instances = {
+        name: tmp_path / name for name in ("train-a.lp", "test-a.lp", "train-b.lp")
+    }
+    for name, instance in instances.items():
+        instance.write_text(name, encoding="utf-8")
+    source_lists = {
+        "training-a.txt": "train-a.lp\n",
+        "test-a.txt": "test-a.lp\n",
+        "training-b.txt": "train-b.lp\n",
+    }
+    for name, content in source_lists.items():
+        (tmp_path / name).write_text(content, encoding="utf-8")
+    config = tmp_path / "base.yaml"
+    config.write_text("scenario:\n  seed: 8\n", encoding="utf-8")
+    output = tmp_path / "generated"
+
+    assert (
+        main(
+            [
+                "generate-jobs",
+                "--config",
+                str(config),
+                "--output-dir",
+                str(output),
+                "--train-test-set",
+                "training-a.txt",
+                "test-a.txt",
+                "--train-test-set",
+                "training-b.txt",
+                "--runs",
+                "2",
+            ]
+        )
+        == 0
+    )
+
+    expected_training_sets = [
+        [str(instances["train-a.lp"].resolve())],
+        [str(instances["train-b.lp"].resolve())],
+    ]
+    expected_test_set = [str(instances["test-a.lp"].resolve())]
+    assert [
+        (output / f"training-set-{set_number:02}.txt")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        for set_number in (1, 2)
+    ] == expected_training_sets
+    assert (output / "test-set-01.txt").read_text(encoding="utf-8").splitlines() == (
+        expected_test_set
+    )
+    assert not (output / "test-set-02.txt").exists()
+    for name, content in source_lists.items():
+        assert (tmp_path / name).read_text(encoding="utf-8") == content
+    for name, instance in instances.items():
+        assert instance.read_text(encoding="utf-8") == name
+
+    output_directories = []
+    for set_number in range(1, len(expected_training_sets) + 1):
+        run_configs = [
+            yaml.safe_load(
+                (
+                    output
+                    / "jobs"
+                    / f"split-{set_number:02}"
+                    / f"run-{run_number:02}.yaml"
+                ).read_text(encoding="utf-8")
+            )
+            for run_number in (1, 2)
+        ]
+        assert [config["scenario"]["seed"] for config in run_configs] == [8, 9]
+        assert all(
+            config["instance-dir"]
+            == str((output / f"training-set-{set_number:02}.txt").resolve())
+            for config in run_configs
+        )
+        assert all(
+            config["instance-dir"] != str((output / "test-set-01.txt").resolve())
+            for config in run_configs
+        )
+        output_directories.extend(
+            config["scenario"]["output_directory"] for config in run_configs
+        )
+    assert len(set(output_directories)) == 4
+
+
+@pytest.mark.parametrize(
+    ("train_test_arguments", "message"),
+    [
+        (
+            ["--train-test-set", "training.txt", "test.txt", "extra.txt"],
+            "accepts a training list and optional test list",
+        ),
+        (
+            ["--train-test-set", "training.txt", "--training-list", "legacy.txt"],
+            "Use either --train-test-set",
+        ),
+    ],
+)
+def test_generate_jobs_rejects_invalid_train_test_set_options(
+    tmp_path, train_test_arguments, message
+):
+    config = tmp_path / "base.yaml"
+    config.write_text("scenario: {}\n", encoding="utf-8")
+    output = tmp_path / "generated"
+
+    with pytest.raises(ValueError, match=message):
+        main(
+            [
+                "generate-jobs",
+                "--config",
+                str(config),
+                "--output-dir",
+                str(output),
+                *train_test_arguments,
+            ]
+        )
+
+    assert not output.exists()
+
+
+def test_generate_jobs_validates_each_repeated_train_test_pair(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    for name in ("train-a.lp", "test-a.lp", "shared.lp"):
+        (tmp_path / name).touch()
+    lists = {
+        "training-a.txt": "train-a.lp\n",
+        "test-a.txt": "test-a.lp\n",
+        "training-b.txt": "shared.lp\n",
+        "test-b.txt": "shared.lp\n",
+    }
+    for name, content in lists.items():
+        (tmp_path / name).write_text(content, encoding="utf-8")
+    config = tmp_path / "base.yaml"
+    config.write_text("scenario: {}\n", encoding="utf-8")
+    output = tmp_path / "generated"
+
+    with pytest.raises(ValueError, match="overlap"):
+        main(
+            [
+                "generate-jobs",
+                "--config",
+                str(config),
+                "--output-dir",
+                str(output),
+                "--train-test-set",
+                "training-a.txt",
+                "test-a.txt",
+                "--train-test-set",
+                "training-b.txt",
+                "test-b.txt",
+            ]
+        )
+
+    assert not output.exists()
+
+
 @pytest.mark.parametrize(
     ("base_seed", "run_seed", "expected_seeds"),
     [
