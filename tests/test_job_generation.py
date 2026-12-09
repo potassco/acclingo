@@ -318,7 +318,7 @@ def test_generate_jobs_all_instances_uses_nonrecursive_filtered_entries(
     source = tmp_path / "instances"
     source.mkdir()
     instance = source / "one.lp"
-    instance.touch()
+    instance.write_text("directory instance", encoding="utf-8")
     (source / "ignored.txt").touch()
     nested = source / "nested"
     nested.mkdir()
@@ -326,8 +326,13 @@ def test_generate_jobs_all_instances_uses_nonrecursive_filtered_entries(
     directory_with_instance_suffix = source / "directory.lp"
     directory_with_instance_suffix.mkdir()
     (directory_with_instance_suffix / "inside.lp").touch()
+    list_instance = tmp_path / "listed.lp"
+    list_instance.write_text("listed instance", encoding="utf-8")
+    source_list = tmp_path / "source.txt"
+    source_list_content = "listed.lp\n"
+    source_list.write_text(source_list_content, encoding="utf-8")
     config = tmp_path / "base.yaml"
-    config.write_text("scenario: {}\n", encoding="utf-8")
+    config.write_text("scenario:\n  seed: 17\n", encoding="utf-8")
     output = tmp_path / "generated"
 
     assert (
@@ -340,18 +345,40 @@ def test_generate_jobs_all_instances_uses_nonrecursive_filtered_entries(
                 str(output),
                 "--instance-dir",
                 str(source),
+                "--instance-list",
+                str(source_list),
                 "--suffix",
                 ".lp",
                 "--all-instances",
+                "--runs",
+                "2",
             ]
         )
         == 0
     )
 
     assert (output / "training-set-01.txt").read_text(encoding="utf-8") == (
-        f"{instance.resolve()}\n"
+        f"{instance.resolve()}\n{list_instance.resolve()}\n"
     )
     assert not (output / "test-set-01.txt").exists()
+    assert source_list.read_text(encoding="utf-8") == source_list_content
+    assert instance.read_text(encoding="utf-8") == "directory instance"
+    assert list_instance.read_text(encoding="utf-8") == "listed instance"
+
+    run_configs = [
+        yaml.safe_load(
+            (output / "jobs" / "split-01" / f"run-{run_number:02}.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        for run_number in (1, 2)
+    ]
+    assert [config["scenario"]["seed"] for config in run_configs] == [17, 18]
+    assert all(
+        config["instance-dir"] == str((output / "training-set-01.txt").resolve())
+        for config in run_configs
+    )
+    assert len({config["scenario"]["output_directory"] for config in run_configs}) == 2
 
 
 def test_generate_jobs_rejects_overlapping_paired_lists(monkeypatch, tmp_path):

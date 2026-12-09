@@ -101,6 +101,8 @@ The training list is required for this mode. An optional `--test-list` records a
 
 To create a split from sources instead, pass one or more `--instance-dir` and/or `--instance-list` options and select exactly one of `--all-instances`, `--train-count N`, or `--train-percent P`. Directory discovery is non-recursive and can be filtered with `--suffix` (default `.*`). Percentages are rounded down; training and test sets must both be non-empty. `--splits` creates multiple sampled sets using `--sampling-seed` (default `12345`).
 
+`--all-instances` uses every discovered source instance for training and does not create a held-out test list.
+
 Each training set gets one optimization run by default. `--runs N` requests repeated runs with consecutive seeds, beginning with the base YAML's `scenario.seed` or `12345` when absent. `--run-seed N` overrides that starting seed; the same sequence is reused for every training set.
 
 The output directory must not already exist. It contains normalized `training-set-NN.txt` and optional `test-set-NN.txt` files, per-run YAML and `.pbs` scripts under `jobs/split-NN/`, distinct logs under `logs/split-NN/`, and `submit_all.sh`. The `.pbs` suffix is only the generated filename: scripts use Slurm `#SBATCH` directives and are submitted with `sbatch`. Generation never starts optimization or submits jobs. Review the generated files, then submit all jobs explicitly with:
