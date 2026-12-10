@@ -6,7 +6,8 @@ Every top-level parameter has `scope: local` or `scope: global`.
 
 Supported top-level types are:
 
-- `flag`: a yes/no option.
+- `flag`: a boolean option emitted as `--name` when `true` and omitted when `false`.
+- `negatable-flag`: a boolean option emitted as `--name` when `true` and `--no-name` when `false`.
 - `categorical`: a plain categorical choice or a branch selector.
 - `compound`: an ordered option made from one or more components.
 - `integer`: a scalar integer parameter.
@@ -24,11 +25,11 @@ option-name:
     - name: first
       type: integer
       range: [1, 10]
-      default: 1
+      initial: 1
     - name: second
       type: float
       range: [0.0, 1.0]
-      default: 0.5
+      initial: 0.5
 ```
 
 Only top-level options use `type: compound`. Components are nested parameter definitions and are not top-level options.
@@ -44,6 +45,8 @@ type: categorical
 choices: [asp, pos, neg, rnd]
 ```
 
+Use YAML booleans `true` and `false` for boolean choices. Quote literal string values such as `"no"` when they are solver arguments rather than boolean values.
+
 A categorical component has a mapping-valued `choices` field when it branches. A top-level categorical option uses a list of scalar choices; branching options are declared as compounds, with the branch selector in `components`:
 
 ```yaml
@@ -53,14 +56,14 @@ option-name:
   components:
     - name: mode
       type: categorical
-      default: branch-a
+      initial: branch-a
       choices:
         branch-a: []
         branch-b:
           - name: value
             type: integer
             range: [1, 10]
-            default: 5
+            initial: 5
 ```
 
 The mapping keys are both selectable values and branch names. An empty list means the branch has no components.
@@ -73,34 +76,43 @@ An optional component may be omitted. Its downstream components are only conside
 
 ```yaml
 - name: limit
-  optional: "yes"
+  optional: true
   type: integer
   range: [1, 65535]
-  default: 1
+  initial: 1
 ```
 
 Omitted optional components contribute no argument value.
 
 ## Active and inactive options
 
-Top-level options can declare `active_when`:
+Top-level options can declare `enable`:
 
 ```yaml
-active_when:
+enable:
   restarts: [F, L, D, x, "+"]
 ```
 
-Multiple entries are combined conjunctively. `active_when` means the option uses its regular description.
+Multiple entries are combined conjunctively. When the `enable` condition matches, the option uses its regular description.
+
+Alternatively, `disable` negates the same condition:
+
+```yaml
+disable:
+  x: [F, X]
+```
+
+This option is enabled when `x` is neither `F` nor `X`. Multiple `disable` entries are combined conjunctively before the condition is negated: the option is disabled only when all entries match.
 
 For a numeric parent, a gate can use an inclusive integer range instead of enumerated values:
 
 ```yaml
-active_when:
+enable:
   eq:
     range: [1, 127]
 ```
 
-This condition is true when the parent value is between the two bounds, inclusive.
+This condition is true when the parent value is between the two bounds, inclusive. The same range syntax can be used with `disable`, which enables the option when the condition does not match.
 
 For a compound option, that regular description is in `components`:
 
@@ -108,25 +120,25 @@ For a compound option, that regular description is in `components`:
 counter-restarts:
   scope: local
   type: compound
-  active_when:
+  enable:
     restarts: [F, L, D, x, "+"]
   components:
     - name: rate
       type: integer
       range: [1, 127]
-      default: 3
+      initial: 3
       log: true
     - name: bump
       type: integer
       range: [10, 16384]
-      default: 10
+      initial: 10
       log: true
   inactive: ["no"]
 ```
 
-When `active_when` is false, the option follows `inactive` instead. `inactive` is a fixed inactive description, not a categorical choice list.
+When an `enable` condition does not match or a `disable` condition matches, the option follows `inactive` instead. `inactive` is a fixed inactive description, not a categorical choice list.
 
-A top-level scalar or compound option can use `optional: "yes"` to add its own yes/no selector. This selector is independent of `active_when`: it controls whether this option uses its regular definition or its `inactive` value. The selector always defaults to `"no"` for now. When selected as `"yes"`, a scalar parameter uses its own `default`, while a compound uses its `components`; when `"no"`, the value from `inactive` is used.
+A top-level scalar or compound option can use `optional: true` to add its own boolean selector. This selector is independent of `enable` or `disable`: it controls whether this option uses its regular definition or its `inactive` value. The selector always defaults to `false` for now. When selected as `true`, a scalar parameter uses its own `initial`, while a compound uses its `components`; when `false`, the value from `inactive` is used.
 
 For example, `eq` is an optional integer. Its inactive value `0` disables the option, while its active value is chosen from the logarithmic range:
 
@@ -134,9 +146,9 @@ For example, `eq` is an optional integer. Its inactive value `0` disables the op
 eq:
   scope: global
   type: integer
-  optional: "yes"
+  optional: true
   range: [1, 127]
-  default: 5
+  initial: 5
   log: true
   inactive: [0]
 ```
@@ -145,16 +157,16 @@ The selector is configuration metadata and is not emitted as an argument. The re
 
 An optional compound uses the same selector rule, but its active description is a `components` list. For example, an option can emit its ordered component values when selected and an explicit inactive value such as `["no"]` otherwise.
 
-## Defaults
+## Initial values
 
-`default` is allowed on scalar and categorical parameters. A default provides the parameter's value when it is active or selected; it does not make an optional component selected. For a top-level optional scalar, the selector defaults to `"no"`, independently of the scalar value's `default`.
+`initial` is allowed on scalar and categorical parameters. An initial value provides the parameter's value when it is active or selected; it does not make an optional component selected. For a top-level optional scalar, the selector defaults to `false`, independently of the scalar value's `initial`.
 
 ## Argument rendering
 
 - Components are rendered in `components` list order.
 - Nested branch components follow their parent branch.
 - Optional components are omitted unless selected.
-- Names identify parameters in the configuration format and do not determine solver argument spelling.
+- Component names identify parameters in the configuration format and do not determine solver argument spelling.
 
 ## YAML anchors
 
