@@ -20,21 +20,25 @@ def parse_configuration_options(config: Mapping[str, object]) -> list[str]:
             continue
 
         name = str(name)
-        value = str(raw_value).replace("'", "")
+        value = (
+            str(raw_value).lower() if isinstance(raw_value, bool) else str(raw_value)
+        ).replace("'", "")
         value = value.replace("__", ",")
 
         parts = name.split(":")
         parameter_name = parts[-1]
 
-        if len(parts) >= 2 and parts[1] in {"F", "S"}:
+        if len(parts) >= 2 and parts[1] in {"F", "B", "N", "S"}:
             if parts[1] == "S":
                 continue
-            if value == "no":
-                if parameter_name in _FLAGS_WITHOUT_NEGATION:
+            if value in {"no", "false"}:
+                if parts[1] == "B" or (
+                    parts[1] == "F" and parameter_name in _FLAGS_WITHOUT_NEGATION
+                ):
                     continue
                 parameter_name = f"no-{parameter_name}"
                 value = ""
-            elif value == "yes":
+            elif value in {"yes", "true"}:
                 value = ""
             position = 1
         elif len(parts) >= 2 and parts[1].isdigit():

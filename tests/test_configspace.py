@@ -8,7 +8,6 @@ from ConfigSpace import (
     ConfigurationSpace,
     UniformIntegerHyperparameter,
 )
-from ConfigSpace.exceptions import ForbiddenValueError
 from ConfigSpace.util import deactivate_inactive_hyperparameters
 
 from acclingo.configspace import (
@@ -51,7 +50,7 @@ def test_load_parameter_space_compiles_nested_yaml():
     assert "@1:1:algorithm:heuristic" in parameter_space
 
 
-def test_load_parameter_space_preserves_ranges_conditions_and_forbidden_clauses():
+def test_load_parameter_space_preserves_ranges_conditions_and_initial_values():
     repository_root = Path(__file__).resolve().parents[1]
     parameter_space = load_parameter_space(
         repository_root / "acclingo" / "resources" / "pcs" / "all_params.yaml"
@@ -64,21 +63,21 @@ def test_load_parameter_space_preserves_ranges_conditions_and_forbidden_clauses(
     assert sat_prepro_iterations.lower == 1
     assert sat_prepro_iterations.upper == 50
     assert sat_prepro_iterations.log is True
-    assert parameter_space["@0:F:backprop"].default_value == "yes"
+    assert parameter_space["@0:N:backprop"].default_value is True
 
 
 def test_eq_dfs_is_active_only_when_eq_is_enabled():
     parameter_space = load_parameter_space(None)
     values = dict(parameter_space.get_default_configuration())
-    values.update({"@0:S:eq-choice": "yes", "@0:eq": 5, "@0:F:eq-dfs": "yes"})
+    values.update({"@0:S:eq-choice": True, "@0:eq": 5, "@0:B:eq-dfs": True})
 
     enabled = deactivate_inactive_hyperparameters(values, parameter_space)
-    assert enabled["@0:F:eq-dfs"] == "yes"
+    assert enabled["@0:B:eq-dfs"] is True
     assert "--eq-dfs" in configuration_to_solver_options(enabled).split()
 
-    values["@0:S:eq-choice"] = "no"
+    values["@0:S:eq-choice"] = False
     disabled = deactivate_inactive_hyperparameters(values, parameter_space)
-    assert "@0:F:eq-dfs" not in disabled
+    assert "@0:B:eq-dfs" not in disabled
     assert "--eq-dfs" not in configuration_to_solver_options(disabled).split()
 
 
@@ -87,19 +86,229 @@ def test_deletion_growth_requires_deletion_to_be_enabled():
     values = dict(parameter_space.get_default_configuration())
     values.update(
         {
-            "@1:S:del-grow-choice": "yes",
+            "@1:S:del-grow-choice": True,
             "@1:1:grow-factor:del-grow": 1.1,
             "@1:2:grow-size:del-grow": 20.0,
-            "@1:S:schedule-choice:del-grow": "no",
+            "@1:S:schedule-choice:del-grow": False,
         }
     )
     enabled = deactivate_inactive_hyperparameters(values, parameter_space)
     assert enabled["@1:1:algorithm:deletion"] == "basic"
-    assert enabled["@1:S:del-grow-choice"] == "yes"
+    assert enabled["@1:S:del-grow-choice"] is True
 
     values["@1:1:algorithm:deletion"] = "no"
-    with pytest.raises(ForbiddenValueError, match="del-grow"):
-        deactivate_inactive_hyperparameters(values, parameter_space)
+    disabled = deactivate_inactive_hyperparameters(values, parameter_space)
+    assert "@1:S:del-grow-choice" not in disabled
+    assert "--del-grow=0" in configuration_to_solver_options(disabled).split()
+
+
+@pytest.mark.parametrize(
+    ("mode", "other", "number", "enable_active", "disable_active", "range_active"),
+    [
+        ("A", "p", 2, True, False, False),
+        ("B", "p", 1, False, False, True),
+        ("A", "q", 4, False, True, False),
+        ("C", "p", 5, False, True, True),
+    ],
+)
+def test_enable_and_disable_conditions(
+    tmp_path, mode, other, number, enable_active, disable_active, range_active
+):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    mode:
+        scope: global
+        type: categorical
+        choices: [A, B, C]
+        initial: A
+    other:
+        scope: global
+        type: categorical
+        choices: [p, q]
+        initial: p
+    number:
+        scope: global
+        type: integer
+        range: [1, 5]
+        initial: 2
+    enabled:
+        scope: global
+        type: compound
+        enable:
+            mode: [A]
+            other: [p]
+        inactive: ["no"]
+        components:
+            -
+                name: value
+                type: integer
+                range: [1, 3]
+                initial: 2
+    disabled:
+        scope: global
+        type: compound
+        disable:
+            mode: [A, B]
+            other: [p]
+        inactive: ["no"]
+        components:
+            -
+                name: value
+                type: integer
+                range: [1, 3]
+                initial: 3
+    range-flag:
+        scope: global
+        type: flag
+        disable:
+            number:
+                range: [2, 4]
+        initial: true
+""",
+        encoding="utf-8",
+    )
+    space = load_parameter_space(path)
+    values = {name: item.default_value for name, item in space.items()}
+    values.update({"@0:mode": mode, "@0:other": other, "@0:number": number})
+    config = deactivate_inactive_hyperparameters(values, space)
+    options = configuration_to_solver_options(config).split()
+
+    assert ("--enabled=2" in options) is enable_active
+    assert ("--enabled=no" in options) is not enable_active
+    assert ("--disabled=3" in options) is disable_active
+    assert ("--disabled=no" in options) is not disable_active
+    assert ("--range-flag" in options) is range_active
+
+
+def test_range_conditions_handle_large_and_full_domains(tmp_path, caplog):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    number:
+        scope: global
+        type: integer
+        range: [0, 2147483647]
+        initial: 1
+    small-number:
+        scope: global
+        type: integer
+        range: [0, 5]
+        initial: 1
+    inside:
+        scope: global
+        type: flag
+        enable:
+            number:
+                range: [1, 2147483646]
+        initial: true
+    everywhere:
+        scope: global
+        type: flag
+        enable:
+            number:
+                range: [0, 2147483647]
+        initial: true
+    never:
+        scope: global
+        type: flag
+        disable:
+            number:
+                range: [0, 2147483647]
+        initial: true
+    single-value:
+        scope: global
+        type: flag
+        enable:
+            number:
+                range: [1, 1]
+        initial: true
+    small-domain:
+        scope: global
+        type: flag
+        enable:
+            small-number:
+                range: [0, 5]
+        initial: true
+""",
+        encoding="utf-8",
+    )
+    space = load_parameter_space(path)
+    assert "covers its entire integer domain" not in caplog.text
+    values = {name: item.default_value for name, item in space.items()}
+    for number in (0, 1, 2147483646, 2147483647):
+        values["@0:number"] = number
+        config = deactivate_inactive_hyperparameters(values, space)
+        options = configuration_to_solver_options(config).split()
+        assert ("--inside" in options) is (1 <= number <= 2147483646)
+        assert "--everywhere" in options
+        assert "--never" not in options
+        assert ("--single-value" in options) is (number == 1)
+        assert "--small-domain" in options
+
+
+@pytest.mark.parametrize("gate", ["enable", "disable"])
+@pytest.mark.parametrize("lower, upper", [(0, 3), (2, 6), (0, 6)])
+def test_range_gate_rejects_bounds_outside_parent(tmp_path, gate, lower, upper):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        f"""\
+parameters:
+    number:
+        scope: global
+        type: integer
+        range: [1, 5]
+        initial: 2
+    feature:
+        scope: global
+        type: flag
+        {gate}:
+            number:
+                range: [{lower}, {upper}]
+        initial: true
+""",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="illegal value"):
+        load_parameter_space(path)
+
+
+def test_range_gate_on_optional_parent(tmp_path):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    number:
+        scope: global
+        type: integer
+        optional: true
+        range: [1, 5]
+        initial: 2
+        inactive: [0]
+    feature:
+        scope: global
+        type: flag
+        enable:
+            number:
+                range: [1, 3]
+        initial: true
+""",
+        encoding="utf-8",
+    )
+    space = load_parameter_space(path)
+    values = {name: item.default_value for name, item in space.items()}
+    for selected, number, expected in (
+        (False, 2, False),
+        (True, 2, True),
+        (True, 5, False),
+    ):
+        values.update({"@0:S:number-choice": selected, "@0:number": number})
+        config = deactivate_inactive_hyperparameters(values, space)
+        assert (
+            "--feature" in configuration_to_solver_options(config).split()
+        ) is expected
 
 
 def test_configuration_to_solver_options_formats_parameters():

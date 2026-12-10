@@ -123,7 +123,7 @@ def test_representative_params_configuration_runs_with_clingo_5(tmp_path, real_s
     default_configuration = parameter_space.get_default_configuration()
 
     non_default_configuration = parameter_space.get_default_configuration()
-    non_default_configuration["@0:F:backprop"] = "no"
+    non_default_configuration["@0:N:backprop"] = False
 
     instance = tmp_path / "representative.lp"
     instance.write_text("{a}. :- a.\n", encoding="utf-8")

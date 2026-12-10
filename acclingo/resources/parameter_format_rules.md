@@ -112,7 +112,7 @@ enable:
     range: [1, 127]
 ```
 
-This condition is true when the parent value is between the two bounds, inclusive. The same range syntax can be used with `disable`, which enables the option when the condition does not match.
+This condition is true when the parent value is between the two bounds, inclusive. Both bounds must be within the parent parameter's active range. The same range syntax can be used with `disable`, which enables the option when the condition does not match.
 
 For a compound option, that regular description is in `components`:
 
