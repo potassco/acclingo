@@ -50,6 +50,124 @@ def test_load_parameter_space_compiles_nested_yaml():
     assert "@1:1:algorithm:heuristic" in parameter_space
 
 
+def test_nested_choice_does_not_affect_following_sibling_component(tmp_path):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    feature:
+        scope: global
+        type: compound
+        components:
+            - name: algorithm
+              type: categorical
+              choices:
+                oll: []
+                bb: []
+            - name: limit
+              type: integer
+              range: [1, 10]
+              initial: 5
+""",
+        encoding="utf-8",
+    )
+
+    space = load_parameter_space(path)
+    for algorithm in ("oll", "bb"):
+        values = dict(space.get_default_configuration())
+        values["@0:1:algorithm:feature"] = algorithm
+        enabled = deactivate_inactive_hyperparameters(values, space)
+        assert enabled["@0:2:limit:feature"] == 5
+
+
+def test_nested_branch_activates_only_latest_choice(tmp_path):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    feature:
+        scope: global
+        type: compound
+        components:
+            - name: mode
+              type: categorical
+              choices:
+                oll:
+                    - name: strategy
+                      type: categorical
+                      choices:
+                        pmres:
+                            - name: limit
+                              type: integer
+                              range: [1, 10]
+                              initial: 5
+                        oll: []
+                bb: []
+""",
+        encoding="utf-8",
+    )
+
+    space = load_parameter_space(path)
+    mode_name = "@0:1:mode:feature"
+    strategy_name = next(name for name in space if name.endswith(":strategy:feature"))
+
+    values = dict(space.get_default_configuration())
+    values.update({mode_name: "oll", strategy_name: "pmres"})
+    enabled = deactivate_inactive_hyperparameters(values, space)
+    assert any(name.endswith(":limit:feature") for name in enabled)
+    assert "--feature=oll,pmres,5" in configuration_to_solver_options(enabled).split()
+
+    values[strategy_name] = "oll"
+    disabled = deactivate_inactive_hyperparameters(values, space)
+    assert not any(name.endswith(":limit:feature") for name in disabled)
+
+    values.update({mode_name: "bb", strategy_name: "pmres"})
+    disabled = deactivate_inactive_hyperparameters(values, space)
+    assert not any(name.endswith(":limit:feature") for name in disabled)
+
+
+def test_optional_component_under_nested_branch(tmp_path):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    feature:
+        scope: global
+        type: compound
+        components:
+            - name: mode
+              type: categorical
+              choices:
+                oll:
+                    - name: cutoff
+                      optional: true
+                      type: integer
+                      range: [1, 10]
+                      initial: 5
+                bb: []
+""",
+        encoding="utf-8",
+    )
+
+    space = load_parameter_space(path)
+    mode_name = "@0:1:mode:feature"
+    selector_name = next(name for name in space if "cutoff-choice" in name)
+    value_name = next(
+        name for name in space if "cutoff" in name and "choice" not in name
+    )
+
+    values = dict(space.get_default_configuration())
+    values.update({mode_name: "oll", selector_name: True, value_name: 5})
+    enabled = deactivate_inactive_hyperparameters(values, space)
+    options = configuration_to_solver_options(enabled).split()
+    assert "--feature=oll,5" in options
+
+    values[mode_name] = "bb"
+    disabled = deactivate_inactive_hyperparameters(values, space)
+    options = configuration_to_solver_options(disabled).split()
+    assert "--feature=bb" in options
+
+
 def test_load_parameter_space_preserves_ranges_conditions_and_initial_values():
     repository_root = Path(__file__).resolve().parents[1]
     parameter_space = load_parameter_space(
@@ -182,6 +300,53 @@ parameters:
     assert ("--range-flag" in options) is range_active
 
 
+@pytest.mark.parametrize(
+    ("mode", "number", "active"),
+    [
+        ("A", 0, True),
+        ("A", 1, False),
+        ("B", 2, False),
+        ("B", 3, True),
+        ("C", 0, False),
+    ],
+)
+def test_enable_and_disable_conditions_apply_together(tmp_path, mode, number, active):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    mode:
+        scope: global
+        type: categorical
+        choices: [A, B, C]
+        initial: A
+    number:
+        scope: global
+        type: integer
+        range: [0, 3]
+        initial: 0
+    feature:
+        scope: global
+        type: flag
+        enable:
+            mode: [A, B]
+        disable:
+            number:
+                range: [1, 2]
+        initial: true
+""",
+        encoding="utf-8",
+    )
+    space = load_parameter_space(path)
+    values = {name: item.default_value for name, item in space.items()}
+    values.update({"@0:mode": mode, "@0:number": number})
+
+    config = deactivate_inactive_hyperparameters(values, space)
+    options = configuration_to_solver_options(config).split()
+
+    assert ("--feature" in options) is active
+
+
 def test_range_conditions_handle_large_and_full_domains(tmp_path, caplog):
     path = tmp_path / "parameters.yaml"
     path.write_text(
@@ -309,6 +474,33 @@ parameters:
         assert (
             "--feature" in configuration_to_solver_options(config).split()
         ) is expected
+
+
+def test_invalid_range_gate_bounds_are_validated_for_optional_parent(tmp_path):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    number:
+        scope: global
+        type: integer
+        optional: true
+        range: [1, 5]
+        initial: 2
+        inactive: [0]
+    feature:
+        scope: global
+        type: flag
+        enable:
+            number:
+                range: [invalid, 3]
+        initial: true
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Condition range requires integer bounds"):
+        load_parameter_space(path)
 
 
 def test_configuration_to_solver_options_formats_parameters():
