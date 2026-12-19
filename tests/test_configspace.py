@@ -13,6 +13,7 @@ from ConfigSpace.util import deactivate_inactive_hyperparameters
 from acclingo.configspace import (
     configuration_to_solver_options,
     format_incumbent_command,
+    generate_representative_cases,
     load_parameter_space,
     parse_configuration_options,
 )
@@ -48,6 +49,128 @@ def test_load_parameter_space_compiles_nested_yaml():
 
     assert "@0:S:eq-choice" in parameter_space
     assert "@1:1:algorithm:heuristic" in parameter_space
+
+
+def test_generate_representative_cases_for_public_parameters(tmp_path):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    mode:
+        scope: global
+        type: categorical
+        choices: [fast, slow]
+        initial: fast
+    count:
+        scope: global
+        type: integer
+        range: [2, 10]
+        initial: 4
+    ratio:
+        scope: global
+        type: float
+        range: [0.0, 1.0]
+        initial: 0.5
+    cutoff:
+        scope: global
+        type: integer
+        optional: true
+        range: [5, 6]
+        inactive: [0]
+        initial: 5
+    tiny:
+        scope: global
+        type: integer
+        range: [2, 3]
+        initial: 2
+""",
+        encoding="utf-8",
+    )
+
+    cases = generate_representative_cases(path)
+
+    assert [
+        (case.parameter, case.value)
+        for case in cases
+        if case.parameter.endswith("mode")
+    ] == [
+        ("@0:mode", "fast"),
+        ("@0:mode", "slow"),
+    ]
+    assert [case.value for case in cases if case.parameter.endswith("count")] == [
+        2,
+        4,
+        6,
+        8,
+        10,
+    ]
+    assert [case.value for case in cases if case.parameter.endswith("ratio")] == [
+        0.0,
+        0.25,
+        0.5,
+        0.75,
+        1.0,
+    ]
+    assert [case.value for case in cases if case.parameter.endswith("cutoff")] == [5, 6]
+    assert [case.value for case in cases if case.parameter.endswith("tiny")] == [2, 3]
+    assert all(case.source == path for case in cases)
+    assert not any("-choice" in case.parameter for case in cases)
+
+
+def test_generate_representative_cases_uses_log_scale_interior_samples(tmp_path):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    count:
+        scope: global
+        type: integer
+        range: [1, 81]
+        log: true
+        initial: 9
+    ratio:
+        scope: global
+        type: float
+        range: [0.1, 10.0]
+        log: true
+        initial: 1.0
+""",
+        encoding="utf-8",
+    )
+
+    cases = generate_representative_cases(path)
+
+    count_values = [case.value for case in cases if case.parameter.endswith("count")]
+    ratio_values = [case.value for case in cases if case.parameter.endswith("ratio")]
+    assert count_values == [1, 3, 9, 27, 81]
+    assert ratio_values == pytest.approx([0.1, 0.316228, 1.0, 3.162278, 10.0])
+
+
+def test_generate_representative_cases_supports_custom_interior_count(tmp_path):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    count:
+        scope: global
+        type: integer
+        range: [2, 3]
+        initial: 2
+    ratio:
+        scope: global
+        type: float
+        range: [0.0, 1.0]
+        initial: 0.5
+""",
+        encoding="utf-8",
+    )
+
+    cases = generate_representative_cases(path, num_interior_samples=1)
+
+    count_values = [case.value for case in cases if case.parameter.endswith("count")]
+    ratio_values = [case.value for case in cases if case.parameter.endswith("ratio")]
+    assert count_values == [2, 3]
+    assert ratio_values == [0.0, 0.5, 1.0]
 
 
 def test_nested_choice_does_not_affect_following_sibling_component(tmp_path):

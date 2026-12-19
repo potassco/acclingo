@@ -356,7 +356,12 @@ def build_space(path: str | Path) -> ConfigurationSpace:
         """
         label = component_label(component_path)
         selector_name = f"@{thread}:S:{label}-choice:{option}"
-        selector = Categorical(selector_name, [True, False], default=False)
+        selector = Categorical(
+            selector_name,
+            [True, False],
+            default=False,
+            meta={"acclingo_internal": True},
+        )
         parameters.append(selector)
 
         selector_condition = branch_condition(selector, branch_stack, gates)
@@ -574,6 +579,7 @@ def build_space(path: str | Path) -> ConfigurationSpace:
                 f"@{thread}:S:{option}-choice",
                 [True, False],
                 default=False,
+                meta={"acclingo_internal": True},
             )
             parameters.append(selector)
             option_parameters[option] = selector
@@ -589,7 +595,10 @@ def build_space(path: str | Path) -> ConfigurationSpace:
             inactive_values = definition["inactive"]
             optional_parents[option] = (selector, inactive_values)
             inactive_value = Categorical(
-                f"@{thread}:0:{option}", inactive_values, default=inactive_values[0]
+                f"@{thread}:0:{option}",
+                inactive_values,
+                default=inactive_values[0],
+                meta={"acclingo_internal": True},
             )
             parameters.append(inactive_value)
             inactive_conditions = [EqualsCondition(inactive_value, selector, False)]
@@ -607,6 +616,7 @@ def build_space(path: str | Path) -> ConfigurationSpace:
                     f"@{thread}:S:{option}-choice",
                     [True, False],
                     default=False,
+                    meta={"acclingo_internal": True},
                 )
                 parameters.append(selector)
 
@@ -635,6 +645,7 @@ def build_space(path: str | Path) -> ConfigurationSpace:
                     f"@{thread}:0:{option}",
                     inactive_values,
                     default=inactive_values[0],
+                    meta={"acclingo_internal": True},
                 )
                 parameters.append(inactive_value)
                 inactive_conditions = []

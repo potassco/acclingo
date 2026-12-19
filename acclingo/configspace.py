@@ -1,14 +1,42 @@
+import math
 import shlex
 from collections.abc import Mapping
+from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
 from ConfigSpace import Configuration, ConfigurationSpace
+from ConfigSpace.hyperparameters import (
+    CategoricalHyperparameter,
+    FloatHyperparameter,
+    IntegerHyperparameter,
+)
 from ConfigSpace.read_and_write.pcs import read
 
 _FLAGS_WITHOUT_NEGATION = frozenset(
     {"learn-explicit", "eq-dfs", "no-gamma", "update-act"}
 )
+
+
+@dataclass(frozen=True)
+class RepresentativeParameterCase:
+    """One representative value for a public parameter in a parameter space."""
+
+    parameter: str
+    value: Any
+    source: str | Path | None
+
+    @property
+    def parameter_name(self) -> str:
+        return self.parameter
+
+    @property
+    def source_parameter_space(self) -> str | Path | None:
+        return self.source
+
+
+RepresentativeCase = RepresentativeParameterCase
 
 
 def parse_configuration_options(config: Mapping[str, object]) -> list[str]:
@@ -95,6 +123,98 @@ def load_parameter_space(path: str | Path | None = None) -> ConfigurationSpace:
 
     with parameter_path.open(encoding="utf-8") as parameter_file:
         return read(parameter_file)
+
+
+def generate_representative_cases(
+    path: str | Path | None = None,
+    num_interior_samples: int = 3,
+    *,
+    interior_samples: int | None = None,
+) -> list[RepresentativeParameterCase]:
+    """Compile a parameter space and list representative public values."""
+    if interior_samples is not None:
+        num_interior_samples = interior_samples
+    if num_interior_samples < 0:
+        raise ValueError("num_interior_samples must be non-negative")
+
+    parameter_path = Path(path) if path is not None else None
+    source = (
+        parameter_path
+        if parameter_path is not None
+        else Path("acclingo/resources/pcs/all_params.yaml")
+    )
+    parameter_space = load_parameter_space(parameter_path)
+    cases: list[RepresentativeParameterCase] = []
+
+    for name, hyperparameter in parameter_space.items():
+        if hyperparameter.meta and hyperparameter.meta.get("acclingo_internal"):
+            continue
+
+        if isinstance(hyperparameter, CategoricalHyperparameter):
+            for value in hyperparameter.choices:
+                cases.append(RepresentativeParameterCase(name, value, source))
+            continue
+
+        if isinstance(hyperparameter, IntegerHyperparameter):
+            lower = hyperparameter.lower
+            upper = hyperparameter.upper
+            samples = [lower, upper]
+            if num_interior_samples:
+                if hyperparameter.log:
+                    samples.extend(
+                        round(
+                            lower
+                            * ((upper / lower) ** (index / (num_interior_samples + 1)))
+                        )
+                        for index in range(1, num_interior_samples + 1)
+                    )
+                else:
+                    samples.extend(
+                        round(
+                            lower + (upper - lower) * index / (num_interior_samples + 1)
+                        )
+                        for index in range(1, num_interior_samples + 1)
+                    )
+            unique_samples = list(dict.fromkeys(samples))
+            cases.extend(
+                RepresentativeParameterCase(name, value, source)
+                for value in sorted(unique_samples)
+            )
+            continue
+
+        if isinstance(hyperparameter, FloatHyperparameter):
+            lower = hyperparameter.lower
+            upper = hyperparameter.upper
+            samples = [lower, upper]
+            if num_interior_samples:
+                if hyperparameter.log:
+                    samples.extend(
+                        math.exp(
+                            math.log(lower)
+                            + (math.log(upper) - math.log(lower))
+                            * index
+                            / (num_interior_samples + 1)
+                        )
+                        for index in range(1, num_interior_samples + 1)
+                    )
+                else:
+                    samples.extend(
+                        lower + (upper - lower) * index / (num_interior_samples + 1)
+                        for index in range(1, num_interior_samples + 1)
+                    )
+            unique_samples: list[float] = []
+            for value in samples:
+                if not any(value == existing for existing in unique_samples):
+                    unique_samples.append(value)
+            cases.extend(
+                RepresentativeParameterCase(name, value, source)
+                for value in sorted(unique_samples)
+            )
+
+    return cases
+
+
+enumerate_representative_cases = generate_representative_cases
 
 
 def configuration_to_solver_options(
