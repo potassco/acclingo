@@ -25,14 +25,14 @@ class RepresentativeParameterCase:
 
     parameter: str
     value: Any
-    source: str | Path | None
+    source: str | Path
 
     @property
     def parameter_name(self) -> str:
         return self.parameter
 
     @property
-    def source_parameter_space(self) -> str | Path | None:
+    def source_parameter_space(self) -> str | Path:
         return self.source
 
 
@@ -126,7 +126,7 @@ def load_parameter_space(path: str | Path | None = None) -> ConfigurationSpace:
 
 
 def generate_representative_cases(
-    path: str | Path | None = None,
+    path: str | Path,
     num_interior_samples: int = 3,
     *,
     interior_samples: int | None = None,
@@ -137,12 +137,8 @@ def generate_representative_cases(
     if num_interior_samples < 0:
         raise ValueError("num_interior_samples must be non-negative")
 
-    parameter_path = Path(path) if path is not None else None
-    source = (
-        parameter_path
-        if parameter_path is not None
-        else Path("acclingo/resources/pcs/all_params.yaml")
-    )
+    parameter_path = Path(path)
+    source = parameter_path
     parameter_space = load_parameter_space(parameter_path)
     cases: list[RepresentativeParameterCase] = []
 
