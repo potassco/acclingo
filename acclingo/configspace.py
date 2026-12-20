@@ -27,17 +27,6 @@ class RepresentativeParameterCase:
     value: Any
     source: str | Path
 
-    @property
-    def parameter_name(self) -> str:
-        return self.parameter
-
-    @property
-    def source_parameter_space(self) -> str | Path:
-        return self.source
-
-
-RepresentativeCase = RepresentativeParameterCase
-
 
 def parse_configuration_options(config: Mapping[str, object]) -> list[str]:
     """Convert a configuration mapping into clingo option arguments, one per item."""
@@ -128,14 +117,11 @@ def load_parameter_space(path: str | Path | None = None) -> ConfigurationSpace:
 def generate_representative_cases(
     path: str | Path,
     num_interior_samples: int = 3,
-    *,
-    interior_samples: int | None = None,
 ) -> list[RepresentativeParameterCase]:
     """Compile a parameter space and list representative public values."""
-    if interior_samples is not None:
-        num_interior_samples = interior_samples
     if num_interior_samples < 0:
         raise ValueError("num_interior_samples must be non-negative")
+    divisor = num_interior_samples + 1
 
     parameter_path = Path(path)
     source = parameter_path
@@ -157,20 +143,13 @@ def generate_representative_cases(
             samples = [lower, upper]
             if num_interior_samples:
                 if hyperparameter.log:
-                    samples.extend(
-                        round(
-                            lower
-                            * ((upper / lower) ** (index / (num_interior_samples + 1)))
-                        )
-                        for index in range(1, num_interior_samples + 1)
-                    )
+                    ratio = upper / lower
+                    for index in range(1, num_interior_samples + 1):
+                        samples.append(round(lower * ratio ** (index / divisor)))
                 else:
-                    samples.extend(
-                        round(
-                            lower + (upper - lower) * index / (num_interior_samples + 1)
-                        )
-                        for index in range(1, num_interior_samples + 1)
-                    )
+                    diff = upper - lower
+                    for index in range(1, num_interior_samples + 1):
+                        samples.append(round(lower + diff * index / divisor))
             unique_samples = list(dict.fromkeys(samples))
             cases.extend(
                 RepresentativeParameterCase(name, value, source)
@@ -184,20 +163,14 @@ def generate_representative_cases(
             samples = [lower, upper]
             if num_interior_samples:
                 if hyperparameter.log:
-                    samples.extend(
-                        math.exp(
-                            math.log(lower)
-                            + (math.log(upper) - math.log(lower))
-                            * index
-                            / (num_interior_samples + 1)
-                        )
-                        for index in range(1, num_interior_samples + 1)
-                    )
+                    log_lower = math.log(lower)
+                    log_diff = math.log(upper) - log_lower
+                    for index in range(1, num_interior_samples + 1):
+                        samples.append(math.exp(log_lower + log_diff * index / divisor))
                 else:
-                    samples.extend(
-                        lower + (upper - lower) * index / (num_interior_samples + 1)
-                        for index in range(1, num_interior_samples + 1)
-                    )
+                    diff = upper - lower
+                    for index in range(1, num_interior_samples + 1):
+                        samples.append(lower + diff * index / divisor)
             unique_samples: list[float] = []
             for value in samples:
                 if not any(value == existing for existing in unique_samples):
@@ -208,9 +181,6 @@ def generate_representative_cases(
             )
 
     return cases
-
-
-enumerate_representative_cases = generate_representative_cases
 
 
 def configuration_to_solver_options(
