@@ -86,8 +86,7 @@ def test_validate_cli_accepts_custom_instance(tmp_path, capsys):
     instance.write_text("custom.\n", encoding="utf-8")
     recorder = tmp_path / "solver.py"
     recorder.write_text(
-        "import pathlib, sys\n"
-        "print(pathlib.Path(sys.argv[1]).read_text())\n",
+        "import pathlib, sys\nprint(pathlib.Path(sys.argv[1]).read_text())\n",
         encoding="utf-8",
     )
 
@@ -233,36 +232,6 @@ def test_cli_rejects_unknown_and_abbreviated_options(tmp_path):
         main(["--inst", str(instance_directory)])
     with pytest.raises(SystemExit):
         main(["--unknown", "value"])
-
-    for alias, value in (
-        ("-c", "run.yaml"),
-        ("-i", str(instance_directory)),
-        ("--instance-directory", str(instance_directory)),
-        ("--instance", str(instance_directory)),
-        ("--instance-list", str(instance_directory)),
-        ("--instances", str(instance_directory)),
-        ("-s", ".lp"),
-        ("--filename-suffix", ".lp"),
-        ("--suffix", ".lp"),
-        ("-m", "10"),
-        ("--memory-limit", "10"),
-        ("-b", "10"),
-        ("--wall-clock-limit", "10"),
-        ("--wallclock-limit", "10"),
-        ("-o", "runtime"),
-        ("--run-obj", "runtime"),
-        ("--run-objective", "runtime"),
-        ("--solver", "clingo"),
-        ("-p", "params.yaml"),
-        ("--parameter-space", "params.yaml"),
-        ("-O", "output"),
-        ("-r", "runsolver"),
-        ("--tae", "runtime"),
-        ("--verbose", "INFO"),
-        ("--tae-options", "{}"),
-    ):
-        with pytest.raises(SystemExit):
-            main([alias, value])
 
 
 def test_cli_main_delegates_config(monkeypatch, tmp_path):

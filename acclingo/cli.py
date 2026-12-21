@@ -31,7 +31,9 @@ def parameter_yaml_path(value: str) -> Path:
     if not path.is_file():
         raise argparse.ArgumentTypeError(f"parameter YAML file not found: {value}")
     if path.suffix.lower() not in {".yaml", ".yml"}:
-        raise argparse.ArgumentTypeError(f"parameter YAML must have a .yaml or .yml suffix: {value}")
+        raise argparse.ArgumentTypeError(
+            f"parameter YAML must have a .yaml or .yml suffix: {value}"
+        )
     return path
 
 
@@ -66,7 +68,9 @@ def nonnegative_interior_samples(value: str) -> int:
     try:
         count = int(value)
     except ValueError as error:
-        raise argparse.ArgumentTypeError("interior sample count must be an integer") from error
+        raise argparse.ArgumentTypeError(
+            "interior sample count must be an integer"
+        ) from error
     if count < 0:
         raise argparse.ArgumentTypeError("interior sample count must be non-negative")
     return count
@@ -125,8 +129,17 @@ def run_validate(arguments: argparse.Namespace) -> int:
             timeout=arguments.timeout,
             num_interior_samples=arguments.num_interior_samples,
         )
-    except (OSError, ValueError, TypeError, yaml.YAMLError, argparse.ArgumentTypeError) as error:
-        print(f"acclingo validate: error: invalid parameter YAML or validation setup: {error}", file=sys.stderr)
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        yaml.YAMLError,
+        argparse.ArgumentTypeError,
+    ) as error:
+        print(
+            f"acclingo validate: error: invalid parameter YAML or validation setup: {error}",
+            file=sys.stderr,
+        )
         return 2
 
     failures = [
@@ -143,9 +156,7 @@ def run_validate(arguments: argparse.Namespace) -> int:
     )
     for result in failures:
         return_code = (
-            ""
-            if result.return_code is None
-            else f", exit status {result.return_code}"
+            "" if result.return_code is None else f", exit status {result.return_code}"
         )
         print(
             f"- {result.parameter}={result.value}: {result.status}"
