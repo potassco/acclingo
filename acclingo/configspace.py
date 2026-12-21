@@ -52,26 +52,6 @@ class SolverValidationResult:
     stdout: str
     stderr: str
 
-    @property
-    def tested_value(self) -> Any:
-        """Return the parameter value tested by the solver."""
-        return self.value
-
-    @property
-    def options(self) -> str:
-        """Return the generated solver option for structured use."""
-        return self.translated_option
-
-    @property
-    def option(self) -> str:
-        """Return the generated solver option."""
-        return self.translated_option
-
-    @property
-    def returncode(self) -> int | None:
-        """Return the solver process exit status when it was available."""
-        return self.return_code
-
 
 def parse_configuration_options(config: Mapping[str, object]) -> list[str]:
     """Convert a configuration mapping into clingo option arguments, one per item."""
