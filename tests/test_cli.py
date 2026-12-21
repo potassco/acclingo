@@ -1,4 +1,5 @@
 import argparse
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,6 +32,137 @@ def test_cli_help_only_includes_config_option(capsys):
     assert "--memlimit" not in help_text
     assert "--objective" not in help_text
     assert "--tae-args" not in help_text
+
+
+def test_validate_help_documents_optional_inputs(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["validate", "--help"])
+
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "parameter_yaml" in help_text
+    assert "--solver" in help_text
+    assert "--instance" in help_text
+    assert "clingo" in help_text
+
+
+def test_validate_cli_accepts_custom_solver_and_reports_success(tmp_path, capsys):
+    parameter_yaml = tmp_path / "parameters.yaml"
+    parameter_yaml.write_text(
+        "parameters:\n"
+        "  mode:\n"
+        "    scope: global\n"
+        "    type: categorical\n"
+        "    choices: [fast]\n",
+        encoding="utf-8",
+    )
+    recorder = tmp_path / "solver.py"
+    recorder.write_text("print('accepted')\n", encoding="utf-8")
+
+    status = main(
+        [
+            "validate",
+            str(parameter_yaml),
+            "--solver",
+            f"{sys.executable} {recorder}",
+        ]
+    )
+
+    assert status == 0
+    assert "Validated 1 parameter case successfully" in capsys.readouterr().out
+
+
+def test_validate_cli_accepts_custom_instance(tmp_path, capsys):
+    parameter_yaml = tmp_path / "parameters.yaml"
+    parameter_yaml.write_text(
+        "parameters:\n"
+        "  mode:\n"
+        "    scope: global\n"
+        "    type: categorical\n"
+        "    choices: [fast]\n",
+        encoding="utf-8",
+    )
+    instance = tmp_path / "custom.lp"
+    instance.write_text("custom.\n", encoding="utf-8")
+    recorder = tmp_path / "solver.py"
+    recorder.write_text(
+        "import pathlib, sys\n"
+        "print(pathlib.Path(sys.argv[1]).read_text())\n",
+        encoding="utf-8",
+    )
+
+    status = main(
+        [
+            "validate",
+            str(parameter_yaml),
+            "--solver",
+            f"{sys.executable} {recorder}",
+            "--instance",
+            str(instance),
+        ]
+    )
+
+    assert status == 0
+    assert "Validated 1 parameter case successfully" in capsys.readouterr().out
+
+
+def test_validate_cli_reports_failure_details(tmp_path, capsys):
+    parameter_yaml = tmp_path / "parameters.yaml"
+    parameter_yaml.write_text(
+        "parameters:\n"
+        "  mode:\n"
+        "    scope: global\n"
+        "    type: categorical\n"
+        "    choices: [fast]\n",
+        encoding="utf-8",
+    )
+    recorder = tmp_path / "reject.py"
+    recorder.write_text(
+        "import sys\nprint('solver rejection')\n"
+        "print('unsupported option', file=sys.stderr)\nsys.exit(7)\n",
+        encoding="utf-8",
+    )
+
+    status = main(
+        [
+            "validate",
+            str(parameter_yaml),
+            "--solver",
+            f"{sys.executable} {recorder}",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert status != 0
+    assert "mode=fast" in captured.err
+    assert "--mode=fast" in captured.err
+    assert "solver rejection" in captured.err
+    assert "unsupported option" in captured.err
+
+
+def test_validate_cli_rejects_missing_and_invalid_inputs(tmp_path):
+    missing = tmp_path / "missing.yaml"
+    with pytest.raises(SystemExit) as missing_info:
+        main(["validate", str(missing)])
+    assert missing_info.value.code == 2
+
+    invalid = tmp_path / "invalid.yaml"
+    invalid.write_text("parameters: [\n", encoding="utf-8")
+    status = main(["validate", str(invalid), "--solver", sys.executable])
+    assert status == 2
+
+    valid = tmp_path / "valid.yaml"
+    valid.write_text(
+        "parameters:\n"
+        "  mode:\n"
+        "    scope: global\n"
+        "    type: categorical\n"
+        "    choices: [fast]\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit) as solver_info:
+        main(["validate", str(valid), "--solver", "acclingo-missing-solver"])
+    assert solver_info.value.code == 2
 
 
 def test_readme_documents_generate_jobs_options(capsys):
