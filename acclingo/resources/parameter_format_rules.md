@@ -10,7 +10,30 @@ parameters:
     scope: local
     type: categorical
     choices: [oll, bb]
+    initial: oll
+
+  threads:
+    scope: global
+    type: integer
+    range: [1, 16]
+    initial: 4
+
+  verbose:
+    scope: global
+    type: flag
+    initial: false
 ```
+
+A complete file is a mapping with `parameters` as its only required top-level key. These three definitions translate as follows:
+
+```text
+mode=oll  -> --mode=oll
+threads=8 -> --threads=8
+verbose=true -> --verbose
+verbose=false -> no option
+```
+
+Top-level names come from the YAML mapping keys. Component names are configuration identifiers and nested labels, not the final solver option name unless they are also the top-level compound name.
 
 ## Top-level types
 
@@ -97,10 +120,9 @@ The component values retain their `components` order and are joined with commas.
 
 Only top-level options use `type: compound`. Components are nested parameter definitions and are not top-level options.
 
-Component order determines argument position. The first component is position 1.
+Component order determines argument position. The first component is position 1. Use the previous `option-name` example as the single compound rendering example: `first=3` and `second=0.25` become `--option-name=3,0.25`.
 
 ## Categorical choices
-
 
 Use YAML booleans `true` and `false` for boolean choices. Quote literal string values such as `"no"` when they are solver arguments rather than boolean values.
 
@@ -139,7 +161,38 @@ For this example:
 
 ## Branch activation
 
-A branch activates only its nested components. Required components are present whenever their branch is active. Nested components inherit their parent branch conditions; their conditions do not need to repeat every ancestor.
+A branch activates only its nested components. Required nested components are always present when their branch is active. Nested components inherit their parent branch conditions, so they do not repeat ancestors.
+
+```yaml
+parameters:
+  strategy:
+    scope: local
+    type: compound
+    components:
+      - name: mode
+        type: categorical
+        initial: fast
+        choices:
+          fast: []
+          exact:
+            - name: limit
+              type: integer
+              range: [1, 100]
+              initial: 10
+            - name: threads
+              type: integer
+              range: [1, 8]
+              initial: 2
+```
+
+Examples:
+
+```text
+mode=fast           -> --strategy=fast
+mode=exact          -> --strategy=exact,10,2
+mode=exact limit=25 -> --strategy=exact,25,2
+mode=exact limit=25 threads=4 -> --strategy=exact,25,4
+```
 
 An optional component may be omitted. Its downstream components are only considered if the optional component is selected.
 
@@ -151,9 +204,16 @@ An optional component may be omitted. Its downstream components are only conside
   initial: 1
 ```
 
-Omitted optional components contribute no argument value.
+The optional component's internal selector defaults to `false`. An omitted limit contributes no argument value, while a selected limit contributes its value:
+
+```text
+limit omitted        -> no limit position
+limit selected at 32 -> limit position is 32
+```
 
 ## Active and inactive options
+
+Gates require a named parent parameter; they cannot stand alone. The parent must be a top-level parameter declared earlier in the YAML document. For nested branch components, use mapping-valued `choices` instead of a gate: the branch selector activates nested components directly.
 
 Top-level options can declare `enable`:
 
@@ -234,14 +294,21 @@ An initial value provides the parameter's value when it is active or selected; i
 
 ## Argument rendering
 
-- A scalar emits `--name=value`.
-- A `flag` emits `--name` for `true` and nothing for `false`.
-- A `negatable-flag` emits `--name` for `true` and `--no-name` for `false`.
-- Boolean categorical choices emit `true` and `false` as lowercase text.
-- Compound components emit in `components` list order and are joined by commas: `--name=<component-1>,<component-2>`.
-- Nested branch components follow their parent branch.
-- Optional components are omitted unless selected.
-- Component names identify parameters in the configuration format and do not determine solver argument spelling.
+The following table is a concise rendering reference:
+
+| Definition | Sample values | Result |
+|---|---|---|
+| `categorical` | `mode: exact` | `--mode=exact` |
+| `integer` | `limit: 12` | `--limit=12` |
+| `float` | `ratio: 0.25` | `--ratio=0.25` |
+| `flag` | `verbose: true` | `--verbose` |
+| `flag` | `verbose: false` | no option |
+| `negatable-flag` | `backprop: true` | `--backprop` |
+| `negatable-flag` | `backprop: false` | `--no-backprop` |
+| `compound` | `two, 0.25` | `--name=two,0.25` |
+| optional inactive scalar | `inactive: [0]`, selector false | `--name=0` |
+
+Compound components emit in `components` list order and are joined by commas. Nested branch components follow their active parent branch. Optional components are omitted unless selected. Component names identify configuration values and do not determine solver argument spelling.
 
 ## YAML anchors
 
