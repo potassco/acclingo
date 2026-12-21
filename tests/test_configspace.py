@@ -354,6 +354,33 @@ parameters:
     assert ratio_values == [0.0, 0.5, 1.0]
 
 
+def test_top_level_categorical_rejects_branching_choices(tmp_path):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    strategy:
+        scope: global
+        type: categorical
+        initial: oll
+        choices:
+            oll:
+                - name: limit
+                  type: integer
+                  range: [1, 10]
+                  initial: 5
+            bb: []
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Top-level categorical branching is not supported; use type: compound",
+    ):
+        load_parameter_space(path)
+
+
 def test_nested_choice_does_not_affect_following_sibling_component(tmp_path):
     path = tmp_path / "parameters.yaml"
     path.write_text(

@@ -559,6 +559,14 @@ def build_space(path: str | Path) -> ConfigurationSpace:
         thread = thread_for(definition)
         gates = (definition.get("enable"), definition.get("disable"))
 
+        if definition["type"] == "categorical" and isinstance(
+            definition["choices"], dict
+        ):
+            raise ValueError(
+                "Top-level categorical branching is not supported; "
+                "use type: compound"
+            )
+
         if definition["type"] in {"flag", "negatable-flag"}:
             marker = "B" if definition["type"] == "flag" else "N"
             flag = with_default(
@@ -662,35 +670,6 @@ def build_space(path: str | Path) -> ConfigurationSpace:
                     conditions.append(OrConjunction(*inactive_conditions))
             if compound_parent is not None:
                 option_parameters[option] = compound_parent
-            continue
-
-        if definition["type"] == "categorical" and isinstance(
-            definition["choices"], dict
-        ):
-            choices = list(definition["choices"])
-            selector = categorical_parameter(
-                f"@{thread}:0:{option}", definition, choices
-            )
-            parameters.append(selector)
-            option_parameters[option] = selector
-
-            selector_condition = enabled_when_condition(selector, gates)
-            if selector_condition is not None:
-                conditions.append(selector_condition)
-
-            for choice, components in definition["choices"].items():
-                branch_stack: list[tuple[Hyperparameter[Any, Any], Any]] = [
-                    (selector, choice)
-                ]
-                add_component_list(
-                    thread,
-                    option,
-                    components,
-                    [str(choice)],
-                    0,
-                    branch_stack,
-                    (None, None),
-                )
             continue
 
         if definition["type"] == "categorical":
