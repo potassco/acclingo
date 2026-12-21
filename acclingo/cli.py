@@ -79,6 +79,39 @@ def run_acclingo(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def add_validate_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.description = "Validate a parameter YAML file against a solver."
+    parser.add_argument(
+        "parameter_yaml",
+        type=parameter_yaml_path,
+        help="Path to the parameter YAML file",
+    )
+    parser.add_argument(
+        "--solver",
+        default="clingo",
+        type=solver_command,
+        help="Solver executable or command prefix (default: clingo)",
+    )
+    parser.add_argument(
+        "--instance",
+        type=instance_path,
+        help="Solver instance file (default: temporary instance containing a.)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=positive_timeout,
+        default=10.0,
+        help="Per-case solver timeout in seconds (default: 10)",
+    )
+    parser.add_argument(
+        "--num-interior-samples",
+        dest="num_interior_samples",
+        type=nonnegative_interior_samples,
+        default=3,
+        help="Numeric interior samples per range (default: 3)",
+    )
+
+
 def run_validate(arguments: argparse.Namespace) -> int:
     """Generate and execute isolated parameter validation cases."""
     from acclingo.configspace import ValidationStatus, validate_parameter_space
@@ -154,36 +187,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     validate_parser = subparsers.add_parser(
         "validate", help="Validate a parameter YAML file against a solver"
     )
-    validate_parser.add_argument(
-        "parameter_yaml",
-        type=parameter_yaml_path,
-        help="Path to the parameter YAML file",
-    )
-    validate_parser.add_argument(
-        "--solver",
-        default="clingo",
-        type=solver_command,
-        help="Solver executable or command prefix (default: clingo)",
-    )
-    validate_parser.add_argument(
-        "--instance",
-        type=instance_path,
-        help="Solver instance file (default: temporary instance containing a.)",
-    )
-    validate_parser.add_argument(
-        "--timeout",
-        type=positive_timeout,
-        default=10.0,
-        help="Per-case solver timeout in seconds (default: 10)",
-    )
-    validate_parser.add_argument(
-        "--num-interior-samples",
-        "--interior-samples",
-        dest="num_interior_samples",
-        type=nonnegative_interior_samples,
-        default=3,
-        help="Numeric interior samples per range (default: 3)",
-    )
+    add_validate_arguments(validate_parser)
     validate_parser.set_defaults(handler=run_validate)
 
     parsed_arguments = parser.parse_args(arguments)
