@@ -100,7 +100,7 @@ The command uses `clingo` and a temporary instance containing `a.` by default. S
 uv run acclingo validate parameters.yaml --solver "python -m clingo" --instance test-domain/instances/block_b20_t1_time_1.6_seed_8007.lp
 ```
 
-Use `--timeout` to set the per-case timeout and `--num-interior-samples` to configure numeric interior coverage. A successful validation exits with status 0. Rejected options, launch failures, and timeouts exit nonzero and report the parameter, value, translated option, and available solver diagnostics. Validation checks whether the solver parses the generated option syntax; it does not validate solver semantics or performance.
+Use `--timeout` to set the per-case timeout and `--num-interior-samples` to configure numeric interior coverage. A successful validation exits with status 0. Rejected options, launch failures, and timeouts exit nonzero and report the parameter, value, translated option, and available solver diagnostics. Conditional options are tested independently: activation, prerequisite, and sibling assignments are not added. Validation checks whether the solver parses the generated option syntax; it does not validate solver semantics or performance.
 
 ## Generating Slurm jobs
 

@@ -139,6 +139,27 @@ def load_parameter_space(path: str | Path | None = None) -> ConfigurationSpace:
         return read(parameter_file)
 
 
+def discover_maintained_parameter_files(
+    directory: str | Path | None = None,
+) -> tuple[Path, ...]:
+    """Discover maintained parameter YAML files shipped by the project."""
+    parameter_directory = (
+        Path(directory)
+        if directory is not None
+        else Path(__file__).resolve().parent / "resources" / "pcs"
+    )
+    if not parameter_directory.is_dir():
+        return ()
+
+    return tuple(
+        sorted(
+            path
+            for path in parameter_directory.iterdir()
+            if path.is_file() and path.suffix.lower() in {".yaml", ".yml"}
+        )
+    )
+
+
 def generate_representative_cases(
     path: str | Path,
     num_interior_samples: int = 3,

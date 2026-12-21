@@ -15,6 +15,7 @@ from ConfigSpace.util import deactivate_inactive_hyperparameters
 from acclingo.configspace import (
     RepresentativeParameterCase,
     configuration_to_solver_options,
+    discover_maintained_parameter_files,
     format_incumbent_command,
     generate_representative_cases,
     load_parameter_space,
@@ -23,19 +24,44 @@ from acclingo.configspace import (
     validate_parameter_space,
 )
 
-PARAMETER_FILES = ("all_params.yaml",)
+MAINTAINED_PARAMETER_FILES = discover_maintained_parameter_files()
 
 
-@pytest.mark.parametrize("parameter_file", PARAMETER_FILES)
+@pytest.mark.parametrize("parameter_file", MAINTAINED_PARAMETER_FILES)
 def test_load_parameter_space_reads_maintained_files(parameter_file):
-    repository_root = Path(__file__).resolve().parents[1]
-
-    parameter_space = load_parameter_space(
-        repository_root / "acclingo" / "resources" / "pcs" / parameter_file
-    )
+    parameter_space = load_parameter_space(parameter_file)
 
     assert len(parameter_space) > 0
     assert parameter_space.get_default_configuration() is not None
+
+
+def test_discover_maintained_parameter_files(tmp_path):
+    (tmp_path / "b.yml").write_text("parameters: {}\n", encoding="utf-8")
+    (tmp_path / "a.yaml").write_text("parameters: {}\n", encoding="utf-8")
+    (tmp_path / "legacy.pcs").write_text("", encoding="utf-8")
+
+    assert discover_maintained_parameter_files(tmp_path) == (
+        tmp_path / "a.yaml",
+        tmp_path / "b.yml",
+    )
+
+
+def test_maintained_parameter_files_are_validated_through_public_workflow(tmp_path):
+    assert MAINTAINED_PARAMETER_FILES
+
+    recorder = tmp_path / "recorder.py"
+    recorder.write_text(
+        "import json, sys\nprint(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+
+    for parameter_file in MAINTAINED_PARAMETER_FILES:
+        results = validate_parameter_space(
+            parameter_file,
+            solver=f"{sys.executable} {recorder}",
+        )
+        assert results
+        assert all(result.status == "accepted" for result in results)
 
 
 def test_load_default_parameter_space_from_package_resources():

@@ -109,6 +109,28 @@ def test_real_solver_smoke_is_bounded_and_skips_actionably(tmp_path, real_solver
     assert math.isfinite(cpu_time) and cpu_time >= 0
 
 
+def test_maintained_parameter_files_validate_with_clingo_5(tmp_path, real_solver):
+    clingo, _ = real_solver
+    from acclingo.configspace import (
+        discover_maintained_parameter_files,
+        validate_parameter_space,
+    )
+
+    instance = tmp_path / "instance.lp"
+    instance.write_text("a.\n", encoding="utf-8")
+
+    for parameter_file in discover_maintained_parameter_files():
+        results = validate_parameter_space(
+            parameter_file,
+            solver=str(clingo),
+            instance=instance,
+            timeout=5,
+            num_interior_samples=1,
+        )
+        assert results
+        assert all(result.status == "accepted" for result in results)
+
+
 def test_representative_params_configuration_runs_with_clingo_5(tmp_path, real_solver):
     clingo, _ = real_solver
     from acclingo.configspace import (
@@ -126,7 +148,7 @@ def test_representative_params_configuration_runs_with_clingo_5(tmp_path, real_s
     non_default_configuration["@0:N:backprop"] = False
 
     instance = tmp_path / "representative.lp"
-    instance.write_text("{a}. :- a.\n", encoding="utf-8")
+    instance.write_text("a.\n", encoding="utf-8")
 
     for configuration in (default_configuration, non_default_configuration):
         options = configuration_to_solver_options(configuration)
