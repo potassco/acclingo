@@ -1,3 +1,5 @@
+import json
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -11,11 +13,14 @@ from ConfigSpace import (
 from ConfigSpace.util import deactivate_inactive_hyperparameters
 
 from acclingo.configspace import (
+    RepresentativeParameterCase,
     configuration_to_solver_options,
     format_incumbent_command,
     generate_representative_cases,
     load_parameter_space,
     parse_configuration_options,
+    validate_parameter_cases,
+    validate_parameter_space,
 )
 
 PARAMETER_FILES = ("all_params.yaml",)
@@ -115,6 +120,156 @@ parameters:
     assert [case.value for case in cases if case.parameter.endswith("tiny")] == [2, 3]
     assert all(case.source == path for case in cases)
     assert not any("-choice" in case.parameter for case in cases)
+
+
+def test_validate_parameter_cases_executes_each_case_in_isolation(tmp_path):
+    recorder = tmp_path / "recorder.py"
+    recorder.write_text(
+        "import json, sys\nprint(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    instance = tmp_path / "custom.lp"
+    instance.write_text("custom.\n", encoding="utf-8")
+    cases = [
+        RepresentativeParameterCase("@0:mode", "fast", tmp_path / "parameters.yaml"),
+        RepresentativeParameterCase("@0:mode", "slow", tmp_path / "parameters.yaml"),
+    ]
+
+    results = validate_parameter_cases(
+        cases,
+        solver=f"{sys.executable} {recorder}",
+        instance=instance,
+    )
+
+    assert [result.status for result in results] == ["accepted", "accepted"]
+    assert [result.parameter for result in results] == ["@0:mode", "@0:mode"]
+    assert [result.value for result in results] == ["fast", "slow"]
+    assert [result.translated_option for result in results] == [
+        "--mode=fast",
+        "--mode=slow",
+    ]
+    assert [json.loads(result.stdout.strip()) for result in results] == [
+        [str(instance), "--mode=fast"],
+        [str(instance), "--mode=slow"],
+    ]
+
+
+def test_validate_parameter_cases_uses_default_a_instance(tmp_path):
+    recorder = tmp_path / "recorder.py"
+    recorder.write_text(
+        "import json, pathlib, sys\n"
+        "print(json.dumps([sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[1]).read_text()]))\n",
+        encoding="utf-8",
+    )
+    case = RepresentativeParameterCase("@0:mode", "fast", tmp_path / "parameters.yaml")
+
+    result = validate_parameter_cases(
+        [case],
+        solver=f"{sys.executable} {recorder}",
+    )[0]
+
+    instance_argument, option, instance_text = json.loads(result.stdout.strip())
+    assert instance_argument.endswith("/instance.lp")
+    assert option == "--mode=fast"
+    assert instance_text == "a.\n"
+
+
+def test_validate_parameter_space_tests_inactive_options_without_siblings(tmp_path):
+    path = tmp_path / "parameters.yaml"
+    path.write_text(
+        """\
+parameters:
+    mode:
+        scope: global
+        type: categorical
+        choices: [fast, slow]
+        initial: fast
+    cutoff:
+        scope: global
+        type: integer
+        optional: true
+        range: [5, 6]
+        inactive: [0]
+        initial: 5
+""",
+        encoding="utf-8",
+    )
+    recorder = tmp_path / "recorder.py"
+    recorder.write_text(
+        "import json, sys\nprint(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+
+    results = validate_parameter_space(
+        path,
+        solver=f"{sys.executable} {recorder}",
+        num_interior_samples=1,
+    )
+
+    cutoff_results = [
+        result for result in results if result.parameter.endswith("cutoff")
+    ]
+    assert [result.translated_option for result in cutoff_results] == [
+        "--cutoff=5",
+        "--cutoff=6",
+    ]
+    for result in cutoff_results:
+        arguments = json.loads(result.stdout.strip())
+        assert arguments[-1] == result.translated_option
+        assert len(arguments) == 2
+        assert not any(argument.startswith("--mode") for argument in arguments)
+
+
+def test_validate_parameter_cases_reports_missing_executable(tmp_path):
+    case = RepresentativeParameterCase("@0:mode", "fast", tmp_path / "parameters.yaml")
+
+    result = validate_parameter_cases(
+        [case],
+        solver="acclingo-definitely-missing-solver",
+    )[0]
+
+    assert result.status == "launch_failure"
+    assert result.return_code is None
+    assert result.stdout == ""
+    assert "acclingo-definitely-missing-solver" in result.stderr
+
+
+def test_validate_parameter_cases_reports_rejected_output(tmp_path):
+    solver = tmp_path / "reject.py"
+    solver.write_text(
+        "import sys\nprint('solver rejection')\nprint('bad option', file=sys.stderr)\nsys.exit(7)\n",
+        encoding="utf-8",
+    )
+    case = RepresentativeParameterCase("@0:mode", "fast", tmp_path / "parameters.yaml")
+
+    result = validate_parameter_cases(
+        [case],
+        solver=f"{sys.executable} {solver}",
+    )[0]
+
+    assert result.status == "rejected"
+    assert result.return_code == 7
+    assert "solver rejection" in result.stdout
+    assert "bad option" in result.stderr
+
+
+def test_validate_parameter_cases_reports_timeout_with_output(tmp_path):
+    solver = tmp_path / "timeout.py"
+    solver.write_text(
+        "import time, sys\nprint('starting', flush=True)\ntime.sleep(1)\n",
+        encoding="utf-8",
+    )
+    case = RepresentativeParameterCase("@0:mode", "fast", tmp_path / "parameters.yaml")
+
+    result = validate_parameter_cases(
+        [case],
+        solver=f"{sys.executable} {solver}",
+        timeout=0.05,
+    )[0]
+
+    assert result.status == "timeout"
+    assert result.return_code is None
+    assert "starting" in result.stdout
 
 
 def test_generate_representative_cases_uses_log_scale_interior_samples(tmp_path):

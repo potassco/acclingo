@@ -1,7 +1,10 @@
 import math
 import shlex
-from collections.abc import Mapping
+import subprocess
+import tempfile
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -26,6 +29,48 @@ class RepresentativeParameterCase:
     parameter: str
     value: Any
     source: str | Path
+
+
+class ValidationStatus(StrEnum):
+    """Outcome of testing one parameter/value pair with a solver."""
+
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    TIMEOUT = "timeout"
+    LAUNCH_FAILURE = "launch_failure"
+
+
+@dataclass(frozen=True)
+class SolverValidationResult:
+    """Structured result for one isolated solver option validation."""
+
+    parameter: str
+    value: Any
+    translated_option: str
+    status: ValidationStatus
+    return_code: int | None
+    stdout: str
+    stderr: str
+
+    @property
+    def tested_value(self) -> Any:
+        """Return the parameter value tested by the solver."""
+        return self.value
+
+    @property
+    def options(self) -> str:
+        """Return the generated solver option for structured use."""
+        return self.translated_option
+
+    @property
+    def option(self) -> str:
+        """Return the generated solver option."""
+        return self.translated_option
+
+    @property
+    def returncode(self) -> int | None:
+        """Return the solver process exit status when it was available."""
+        return self.return_code
 
 
 def parse_configuration_options(config: Mapping[str, object]) -> list[str]:
@@ -181,6 +226,111 @@ def generate_representative_cases(
             )
 
     return cases
+
+
+def _text_output(output: str | bytes | None) -> str:
+    if output is None:
+        return ""
+    if isinstance(output, bytes):
+        return output.decode(errors="replace")
+    return output
+
+
+def validate_parameter_cases(
+    cases: Iterable[RepresentativeParameterCase],
+    solver: str | Path = "clingo",
+    instance: str | Path | None = None,
+    timeout: float = 10.0,
+) -> list[SolverValidationResult]:
+    """Execute each generated parameter/value case as an isolated solver invocation."""
+    command_prefix = shlex.split(str(solver))
+    if not command_prefix:
+        raise ValueError("solver command prefix must not be empty")
+
+    with tempfile.TemporaryDirectory(prefix="acclingo-validation-") as directory:
+        default_instance = Path(directory) / "instance.lp"
+        default_instance.write_text("a.\n", encoding="utf-8")
+        instance_path = Path(instance) if instance is not None else default_instance
+
+        results: list[SolverValidationResult] = []
+        for case in cases:
+            options = parse_configuration_options({case.parameter: case.value})
+            translated_option = options[0] if options else ""
+            command = [*command_prefix, str(instance_path), translated_option]
+
+            try:
+                completed = subprocess.run(
+                    command,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as error:
+                results.append(
+                    SolverValidationResult(
+                        parameter=case.parameter,
+                        value=case.value,
+                        translated_option=translated_option,
+                        status=ValidationStatus.TIMEOUT,
+                        return_code=None,
+                        stdout=_text_output(error.stdout),
+                        stderr=_text_output(error.stderr),
+                    )
+                )
+                continue
+            except (FileNotFoundError, PermissionError, OSError) as error:
+                results.append(
+                    SolverValidationResult(
+                        parameter=case.parameter,
+                        value=case.value,
+                        translated_option=translated_option,
+                        status=ValidationStatus.LAUNCH_FAILURE,
+                        return_code=None,
+                        stdout="",
+                        stderr=str(error),
+                    )
+                )
+                continue
+
+            status = (
+                ValidationStatus.ACCEPTED
+                if completed.returncode == 0
+                else ValidationStatus.REJECTED
+            )
+            results.append(
+                SolverValidationResult(
+                    parameter=case.parameter,
+                    value=case.value,
+                    translated_option=translated_option,
+                    status=status,
+                    return_code=completed.returncode,
+                    stdout=completed.stdout,
+                    stderr=completed.stderr,
+                )
+            )
+
+    return results
+
+
+def validate_parameter_space(
+    path: str | Path,
+    solver: str | Path = "clingo",
+    instance: str | Path | None = None,
+    timeout: float = 10.0,
+    num_interior_samples: int = 3,
+) -> list[SolverValidationResult]:
+    """Generate representative cases and validate each independently."""
+    cases = generate_representative_cases(
+        path,
+        num_interior_samples=num_interior_samples,
+    )
+    return validate_parameter_cases(
+        cases,
+        solver=solver,
+        instance=instance,
+        timeout=timeout,
+    )
 
 
 def configuration_to_solver_options(
