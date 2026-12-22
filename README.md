@@ -24,7 +24,7 @@ clingo --version
 uv run acclingo --config examples/simple.yaml
 ```
 
-The example uses the clingo Python module installed with the project and the repository's `runsolver` resource monitor. Its paths are relative to the repository root.
+The example uses the `clingo` executable on `PATH` and the repository's `runsolver` resource monitor. Installing the project also installs the clingo Python package, but that package is not a substitute for setting `binary`; use `binary: "python -m clingo"` if you want trials to launch clingo through Python instead. Its paths are relative to the repository root.
 
 # Development
 
@@ -81,7 +81,13 @@ uv run acclingo --config run.yaml
 | `intensifier` | None | Optional SMAC intensifier. The only supported value is `SuccessiveHalving`; omit the key to use SMAC's default intensifier. |
 | `tae` | Required | Runner selection and options; `class` must be a Python file path. |
 
-The repository examples use `acclingo/resources/pcs/all_params.yaml`, a parameter space targeting clingo 5. Relative shared paths, including the parameter-space file and instance-list entries, are resolved from the working directory where ACClingo is called, not from the YAML file's directory. TAE options are passed through unchanged; the shipped TAEs resolve `encoding` and `best_known` from the working directory when the runner is initialized. For a `binary` command prefix, the first token is checked for executable availability. `runsolver` is checked as a single executable. We recommend using absolute paths when configuring executable paths.
+The repository examples use `acclingo/resources/pcs/all_params.yaml`, a parameter space targeting clingo 5.
+
+## Path resolution
+
+Relative paths in the run configuration and TAE options are resolved from the working directory where ACClingo is invoked, not from the YAML file's directory. This applies to `instance-dir`, instance-list entries, `pcs-file`, `tae.class`, `tae.encoding`, and `tae.best_known`; `scenario.output_directory` is also resolved from the working directory. Use absolute paths when tools or cluster nodes must access files at stable locations.
+
+For executables, `binary` accepts a name, path, or command prefix such as `"python -m clingo"`. Its first token must be available or point to an executable file; command prefixes are split into arguments without using a shell. `runsolver` is checked as a single executable name or path. The repository examples use `acclingo/resources/runsolver`, but outside a repository checkout provide an available executable.
 
 The legacy `.pcs` files are deprecated and retained only as comparison references; use the YAML parameter-space file in configurations, examples, and tests.
 
@@ -141,13 +147,13 @@ bash generated-jobs/submit_all.sh
 
 The default script enables shell fail-fast behavior and gives every run separate stdout and stderr logs. Use `--template PATH` for site-specific directives or setup. A custom template must contain exactly one literal `{{ACCLINGO_COMMAND}}`; ACClingo replaces it with a command that returns to the directory where generation was run and invokes the ordinary `acclingo --config ...` command. Other template text is preserved.
 
-On cluster nodes, the generator working directory, base and generated configurations, source and training/test instance lists, generated output paths, custom template setup, ACClingo installation, solver, and required executables must remain accessible at the same paths. Custom environment modules or shell setup belong in the template or in the cluster execution environment; the template should not rely on paths that exist only on the login host.
+On cluster nodes, all [paths used by the generated configuration](#path-resolution) must remain accessible at the same locations from the Slurm execution environment. Custom environment modules or shell setup belong in the template or cluster execution environment; the template should not rely on paths that exist only on the login host.
 
-Generated scripts deliberately restore the generator's working directory so relative paths in the base configuration retain their meaning. The config, source data, generated output, ACClingo installation, solver, and required executables must be accessible at the same paths from the Slurm execution environment. An installed ACClingo package includes the default template and does not require a source checkout.
+Generated scripts restore the generator's working directory so relative paths retain their meaning. An installed ACClingo package includes the default template and does not require a source checkout.
 
 ## External dependencies
 
-ACClingo installs the clingo Python package, but the normal examples expect a `clingo` executable on `PATH`. If you only have the Python module and no executable, set `binary: "python -m clingo"`; command prefixes are split into arguments without using a shell. The runners also need `runsolver`, a resource-monitor executable. The repository examples use the checked-in `acclingo/resources/runsolver`; when running outside a repository checkout, provide an available executable with the `runsolver` setting. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.
+ACClingo installs the clingo Python package, but the normal examples expect a `clingo` executable on `PATH`. If you only have the Python module and no executable, set `binary: "python -m clingo"`. The runners also need `runsolver`, a resource-monitor executable; see [Path resolution](#path-resolution) for executable and relative-path behavior. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.
 
 # Simple Example
 The simple example optimizes solving time with a 10-second cutoff and 180-second total budget:
@@ -236,7 +242,7 @@ tae:
   best_known: bounds.csv
 ```
 
-`tae.class` must point to a Python file defining exactly one top-level class, which must be an SMAC `AbstractRunner` subclass. Imported classes and helper functions are allowed. Paths are resolved from the working directory. For an installed package, use the absolute path to the desired built-in runner file in the installed `acclingo/tae` directory, or provide a custom runner file. Other TAE options may be omitted when the selected runner does not require them. Built-in runners accept `encoding`, `mode` (`clingo` or `clasp`, default `clingo`), and `extra_args` (a list of strings). The quality runner requires `best_known` and accepts `cost_function`, either `diverse` (default) or `deep`. Custom runner options are passed through unchanged. See [TAE configuration](acclingo/tae/README.md) for the constructor contract.
+`tae.class` must point to a Python file defining exactly one top-level class, which must be an SMAC `AbstractRunner` subclass. Imported classes and helper functions are allowed. TAE paths follow [Path resolution](#path-resolution). For an installed package, use the absolute path to the desired built-in runner file in the installed `acclingo/tae` directory, or provide a custom runner file. Other TAE options may be omitted when the selected runner does not require them. Built-in runners accept `encoding`, `mode` (`clingo` or `clasp`, default `clingo`), and `extra_args` (a list of strings). The quality runner requires `best_known` and accepts `cost_function`, either `diverse` (default) or `deep`. Custom runner options are passed through unchanged. See [TAE configuration](acclingo/tae/README.md) for the constructor contract.
 
 # Real-solver baseline
 
