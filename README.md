@@ -77,14 +77,15 @@ uv run acclingo --config run.yaml
 | `pcs-file` | Required | Path to a YAML parameter-space file. |
 | `runsolver` | `runsolver` | Resource-monitor executable name or path. |
 | `verbose-level` | `INFO` | `INFO` or `DEBUG`. |
-| `scenario` | `{}` | SMAC `Scenario` options passed as a YAML mapping, including `seed`, `walltime_limit`, `runtime_cutoff`, `output_directory`, and `objectives`. |
+| `scenario` | `{seed: 12345, walltime_limit: 360, runtime_cutoff: 10, output_directory: smac_output}` | SMAC `Scenario` options passed as a YAML mapping. The displayed defaults are added by ACClingo; additional Scenario options may be set here, including `objectives`. |
+| `intensifier` | None | Optional SMAC intensifier. The only supported value is `SuccessiveHalving`; omit the key to use SMAC's default intensifier. |
 | `tae` | Required | Runner selection and options; `class` must be a Python file path. |
 
 The repository examples use `acclingo/resources/pcs/all_params.yaml`, a parameter space targeting clingo 5. Relative shared paths, including the parameter-space file and instance-list entries, are resolved from the working directory where ACClingo is called, not from the YAML file's directory. TAE options are passed through unchanged; the shipped TAEs resolve `encoding` and `best_known` from the working directory when the runner is initialized. For a `binary` command prefix, the first token is checked for executable availability. `runsolver` is checked as a single executable. We recommend using absolute paths when configuring executable paths.
 
 The legacy `.pcs` files are deprecated and retained only as comparison references; use the YAML parameter-space file in configurations, examples, and tests.
 
-In `scenario`, `walltime_limit` is the total wall-clock budget for the optimization run, in seconds. `runtime_cutoff` is the maximum wall-clock time allowed for each individual solver trial, in seconds. The remaining Scenario parameters are documented in the [SMAC Scenario API](https://automl.github.io/SMAC3/latest/api/scenario.html).
+In `scenario`, `walltime_limit` is the total wall-clock budget for the optimization run, in seconds. `runtime_cutoff` is the maximum wall-clock time allowed for each individual solver trial, in seconds. The defaults are `seed: 12345`, `walltime_limit: 360`, `runtime_cutoff: 10`, and `output_directory: smac_output` (resolved from the working directory). Set `objectives: runtime` for runtime-focused runs or `objectives: quality` for the quality TAE; custom runners may define and report another objective name. The remaining Scenario parameters are documented in the [SMAC Scenario API](https://automl.github.io/SMAC3/latest/api/scenario.html).
 
 ## Validating parameter YAML files
 
