@@ -14,6 +14,22 @@ You should have received a copy of the 3-clause BSD license along with this prog
 
 `acclingo` relies on `SMAC3` to automatically optimize parameter configurations of `clingo` and `clingo`-based systems given a set of instances and a performance measure.
 
+## Contents
+
+- [Quick start](#quick-start)
+- [Development](#development)
+- [Running ACClingo](#running-acclingo)
+  - [Configuration](#configuration)
+  - [Path resolution](#path-resolution)
+  - [Validating parameter YAML files](#validating-parameter-yaml-files)
+  - [Generating Slurm jobs](#generating-slurm-jobs)
+  - [External dependencies](#external-dependencies)
+  - [Troubleshooting](#troubleshooting)
+- [Simple Example](#simple-example)
+- [Advanced Example](#advanced-example)
+- [Built-in TAE configuration](#built-in-tae-configuration)
+- [Real-solver baseline](#real-solver-baseline)
+
 # Quick start
 
 With `uv`, Python 3.12 or newer, and a `clingo` executable on `PATH`, set up the project and run the included example from the repository root:
@@ -154,6 +170,18 @@ Generated scripts restore the generator's working directory so relative paths re
 ## External dependencies
 
 ACClingo installs the clingo Python package, but the normal examples expect a `clingo` executable on `PATH`. If you only have the Python module and no executable, set `binary: "python -m clingo"`. The runners also need `runsolver`, a resource-monitor executable; see [Path resolution](#path-resolution) for executable and relative-path behavior. ACClingo uses `runsolver` to enforce resource limits and measure time; it is not a solver.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| `binary ... was not found on PATH` or an executable does not exist | Put the executable on `PATH`, set `binary` or `runsolver` to an absolute path, or use `binary: "python -m clingo"` for the Python module. Use `clingo --version` to verify clingo and `runsolver --help` to verify runsolver where supported. |
+| `No instances found for` | Verify that `instance-dir` points to a directory or instance-list file, that the directory suffix matches `fn-suffix`, and that the list contains at least one readable instance path. |
+| `Configuration file does not exist` or a relative file cannot be found | Run ACClingo from the repository root or use absolute paths. Relative configuration, instance, parameter, TAE, and encoding paths are resolved from the current working directory, not the YAML file's directory. |
+| `Unknown general setting(s)` | Check top-level YAML keys against the [Configuration](#configuration) table. Supported settings include `instance-dir`, `fn-suffix`, `memlimit`, `par-factor`, `binary`, `pcs-file`, `runsolver`, `verbose-level`, `scenario`, `intensifier`, and `tae`. |
+| `Output directory already exists` | Choose a new `--output-dir`. Job generation never overwrites an existing directory. |
+| `CRASHED` trials or an optimization run stopping after one crash | Verify the solver executable and runsolver setup, run `acclingo validate` to test parameter syntax, and check the TAE and instance paths. Unexpected setup errors stop immediately; shipped solver failures may be recorded as crashed trials. |
+| Parameter validation reports rejected options | Re-run with `--solver` and `--instance` matching the target environment, then inspect the reported translated option and solver diagnostics. Validation checks syntax, not solver semantics or performance. |
 
 # Simple Example
 The simple example optimizes solving time with a 10-second cutoff and 180-second total budget:
