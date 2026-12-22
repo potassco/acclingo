@@ -127,18 +127,24 @@ Use `--timeout` to set the per-case timeout and `--num-interior-samples` to conf
 
 ## Generating Slurm jobs
 
-Generate jobs from an existing training list with:
+Choose one of two input modes:
+
+| Mode | Inputs | Behavior |
+| --- | --- | --- |
+| Existing lists | `--training-list` and optional `--test-list`, or repeated `--train-test-set` pairs | Uses the supplied lists without resampling. |
+| Source sampling | `--instance-dir` or `--instance-list`, plus exactly one split mode | Samples training and optional test sets from source instances. |
+
+To generate jobs from existing lists, use `--training-list` for one pair:
 
 ```sh
 uv run acclingo generate-jobs \
   --config run.yaml \
   --training-list training.txt \
+  --test-list test.txt \
   --output-dir generated-jobs
 ```
 
-The training list is required for this mode. An optional `--test-list` records a paired held-out list without passing it to optimization. Instance files and source lists are not modified or copied; generated normalized lists contain resolved paths. Missing files, duplicate entries, and overlap between paired training and test lists are rejected.
-
-To generate jobs from multiple existing sets without resampling, repeat `--train-test-set` with one training list and, optionally, its paired test list. Sets without a test list are supported; test lists are recorded for later benchmarking and are never passed to optimization. The single-pair `--training-list` and `--test-list` options remain supported.
+Repeat `--train-test-set` for multiple existing pairs; each pair accepts one training list and, optionally, a test list:
 
 ```sh
 uv run acclingo generate-jobs \
@@ -149,9 +155,20 @@ uv run acclingo generate-jobs \
   --output-dir generated-jobs
 ```
 
-To create a split from sources instead, pass one or more `--instance-dir` and/or `--instance-list` options and select exactly one of `--all-instances`, `--train-count N`, or `--train-percent P`. Directory discovery is non-recursive and can be filtered with `--suffix` (default `.*`). Percentages are rounded down; training and test sets must both be non-empty. `--splits` creates multiple sampled sets using `--sampling-seed` (default `12345`).
+Instance files and source lists are not modified or copied. Generated normalized lists contain resolved paths. Missing files, duplicate entries, and overlap between paired training and test lists are rejected. Test lists are recorded for later benchmarking and are never passed to optimization.
 
-`--all-instances` uses every discovered source instance for training and does not create a held-out test list.
+To create sampled sets from source instances, use exactly one split mode: `--all-instances`, `--train-count N`, or `--train-percent P`. `--all-instances` uses every discovered instance for training and creates no held-out test list. Directory discovery is non-recursive and can be filtered with `--suffix` (default `.*`). Percentages are rounded down; training and test sets must both be non-empty. `--splits` creates multiple sampled sets using `--sampling-seed` (default `12345`).
+
+For example:
+
+```sh
+uv run acclingo generate-jobs \
+  --config run.yaml \
+  --instance-dir test-domain/instances \
+  --train-percent 80 \
+  --splits 5 \
+  --output-dir generated-jobs
+```
 
 Each training set gets one optimization run by default. `--runs N` requests repeated runs with consecutive seeds, beginning with the base YAML's `scenario.seed` or `12345` when absent. `--run-seed N` overrides that starting seed; the same sequence is reused for every training set.
 
